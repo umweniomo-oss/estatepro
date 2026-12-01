@@ -310,7 +310,7 @@ $("#authSwitchButton").addEventListener("click", () => {
 
 function showDashboard(session) {
   currentUser = session.user;
-
+loadUserRole();
   authScreen.hidden = true;
   appShell.hidden = false;
   mobileNav.hidden = false;
