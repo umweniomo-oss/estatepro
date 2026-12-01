@@ -348,6 +348,39 @@ function showDashboard(session) {
     $(".top-actions").append(logout);
   }
 }
+async function loadUserRole() {
+  if (!currentUser) return;
+
+  const topActions = $(".top-actions");
+  if (!topActions) return;
+
+  let badge = $("#userRoleBadge");
+
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.id = "userRoleBadge";
+    badge.className = "role-badge";
+    topActions.prepend(badge);
+  }
+
+  badge.textContent = "Checking role...";
+
+  const { data, error } = await supabaseClient
+    .from("platform_roles")
+    .select("role")
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+
+  if (error) {
+    badge.textContent = "Role unavailable";
+    console.error("Role lookup failed:", error.message);
+    return;
+  }
+
+  badge.textContent = data?.role === "super_admin"
+    ? "PLATFORM SUPER ADMIN"
+    : "STANDARD ACCOUNT";
+}
 
 function showLogin() {
   currentUser = null;
