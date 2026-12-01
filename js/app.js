@@ -178,6 +178,17 @@ authStyles.textContent = `
   cursor:pointer;
   margin-left:12px;
 }
+.role-badge {
+  display: inline-block;
+  padding: 8px 12px;
+  margin-left: 10px;
+  border-radius: 20px;
+  background: #fff6df;
+  color: #8a6825;
+  border: 1px solid #e8d39c;
+  font-size: 11px;
+  font-weight: 800;
+}
 
 @media(max-width:480px) {
   .auth-card { padding:27px 21px; }
