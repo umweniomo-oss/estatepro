@@ -17,7 +17,7 @@
   let memberships = [];
   let activeOrganizationId = null;
 
-  /* ---------- WORKSPACE STYLES ---------- */
+  /* ---------- STYLES ---------- */
 
   const styles = document.createElement("style");
 
@@ -209,9 +209,100 @@
       line-height: 1.6;
     }
 
+    .ca-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .ca-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .ca-field.full {
+      grid-column: 1 / -1;
+    }
+
+    .ca-field label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #46566d;
+    }
+
+    .ca-field input,
+    .ca-field textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      border: 1px solid #dce2eb;
+      border-radius: 8px;
+      background: #fff;
+      color: #172942;
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .ca-field textarea {
+      min-height: 85px;
+      resize: vertical;
+    }
+
+    .ca-field input:focus,
+    .ca-field textarea:focus {
+      outline: 2px solid rgba(216,183,106,.35);
+      border-color: #c6a454;
+    }
+
+    .ca-primary-btn {
+      margin-top: 17px;
+      padding: 13px 20px;
+      border: 0;
+      border-radius: 8px;
+      background: #142541;
+      color: #f0d58e;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ca-primary-btn:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+
+    .ca-form-feedback {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .ca-form-feedback.success {
+      display: block;
+      background: #edf7f0;
+      color: #287444;
+    }
+
+    .ca-form-feedback.error {
+      display: block;
+      background: #fff0f0;
+      color: #a32f2f;
+    }
+
     @media(max-width:600px) {
       .ca-stats {
         grid-template-columns: 1fr;
+      }
+
+      .ca-form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .ca-field.full {
+        grid-column: auto;
       }
 
       .ca-container {
@@ -250,6 +341,7 @@
     </header>
 
     <main class="ca-container">
+
       <div class="ca-welcome">
         <h1>Company Dashboard</h1>
         <p>Manage your company's estates and property operations.</p>
@@ -276,6 +368,96 @@
       </div>
 
       <section class="ca-section">
+        <h2>Add New Estate</h2>
+
+        <form id="caEstateForm">
+
+          <div class="ca-form-grid">
+
+            <div class="ca-field full">
+              <label for="caEstateName">Estate Name *</label>
+              <input id="caEstateName" name="name"
+                placeholder="e.g. Greenfield Estate" required>
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateCode">Estate Code</label>
+              <input id="caEstateCode" name="estate_code"
+                placeholder="e.g. GFE001">
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateCountry">Country *</label>
+              <input id="caEstateCountry" name="country"
+                value="Nigeria" required>
+            </div>
+
+            <div class="ca-field full">
+              <label for="caEstateDescription">Description</label>
+              <textarea id="caEstateDescription" name="description"
+                placeholder="Brief description of the estate"></textarea>
+            </div>
+
+            <div class="ca-field full">
+              <label for="caEstateAddress">Street Address *</label>
+              <input id="caEstateAddress" name="address_line1"
+                placeholder="e.g. 15 Admiralty Road" required>
+            </div>
+
+            <div class="ca-field full">
+              <label for="caEstateAddress2">Additional Address Details</label>
+              <input id="caEstateAddress2" name="address_line2"
+                placeholder="e.g. Lekki Phase 1">
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateCity">City *</label>
+              <input id="caEstateCity" name="city"
+                placeholder="e.g. Lagos" required>
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateState">State *</label>
+              <input id="caEstateState" name="state"
+                placeholder="e.g. Lagos State" required>
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstatePostal">Postal Code</label>
+              <input id="caEstatePostal" name="postal_code"
+                placeholder="Optional">
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateImage">Cover Image URL</label>
+              <input id="caEstateImage" name="cover_image_url"
+                type="url" placeholder="Optional image link">
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateLatitude">Latitude</label>
+              <input id="caEstateLatitude" name="latitude"
+                type="number" step="any" placeholder="Optional">
+            </div>
+
+            <div class="ca-field">
+              <label for="caEstateLongitude">Longitude</label>
+              <input id="caEstateLongitude" name="longitude"
+                type="number" step="any" placeholder="Optional">
+            </div>
+
+          </div>
+
+          <button type="submit" class="ca-primary-btn" id="caSaveEstate">
+            Save Estate
+          </button>
+
+          <div id="caEstateFeedback" class="ca-form-feedback"></div>
+
+        </form>
+      </section>
+
+      <section class="ca-section">
         <h2>Estate Directory</h2>
         <div id="caEstateList">
           <div class="ca-empty">Loading estates...</div>
@@ -285,12 +467,11 @@
       <section class="ca-section">
         <h2>Management Modules</h2>
         <div class="ca-message">
-          Your company workspace is being configured.
-          Estate management, properties, units, staff, landlords,
-          tenants, payments and reports will be connected in
-          the upcoming development stages.
+          Property units, landlords, tenants, staff, payments,
+          maintenance and reports will be connected in upcoming stages.
         </div>
       </section>
+
     </main>
   `;
 
@@ -309,7 +490,7 @@
 
   $("#caClose").addEventListener("click", closeWorkspace);
 
-  /* ---------- COMPANY ADMIN BUTTON ---------- */
+  /* ---------- ADMIN BUTTON ---------- */
 
   function showAdminButton() {
     const topActions = document.querySelector(".top-actions");
@@ -321,7 +502,6 @@
     const button = document.createElement("button");
     button.id = "companyAdminBtn";
     button.textContent = "Company Admin";
-
     button.addEventListener("click", openWorkspace);
 
     topActions.appendChild(button);
@@ -335,11 +515,14 @@
     closeWorkspace();
   }
 
-  /* ---------- LOAD COMPANY MEMBERSHIPS ---------- */
+  /* ---------- CHECK COMPANY ADMIN ---------- */
 
   async function checkCompanyAdmin(user) {
     currentUser = user;
     hideAdminButton();
+
+    memberships = [];
+    activeOrganizationId = null;
 
     if (!currentUser) return;
 
@@ -362,7 +545,7 @@
     showAdminButton();
   }
 
-  /* ---------- LOAD COMPANY AND ESTATE DATA ---------- */
+  /* ---------- LOAD COMPANY DATA ---------- */
 
   async function loadCompanyData() {
     const companySelect = $("#caCompanySelect");
@@ -374,14 +557,19 @@
       ...new Set(memberships.map(item => item.organization_id))
     ];
 
-    const { data: companies, error: companyError } = await supabase
+    if (!organizationIds.length) {
+      estateList.textContent = "No company membership found.";
+      return;
+    }
+
+    const { data: companies, error } = await supabase
       .from("organizations")
       .select("id, name")
       .in("id", organizationIds);
 
-    if (companyError) {
+    if (error) {
       estateList.textContent = "Unable to load company information.";
-      console.error(companyError.message);
+      console.error(error.message);
       return;
     }
 
@@ -425,7 +613,7 @@
 
     const { data, error } = await supabase
       .from("estates")
-      .select("id, name, address_line1, city, state, country, status")
+      .select("id, name, estate_code, address_line1, address_line2, city, state, country, status")
       .eq("organization_id", organizationId)
       .order("created_at", { ascending: false });
 
@@ -461,19 +649,137 @@
 
       address.textContent = [
         estate.address_line1,
+        estate.address_line2,
         estate.city,
         estate.state,
         estate.country
-      ].filter(Boolean).join(", ") || "Address not yet provided";
+      ].filter(Boolean).join(", ");
 
       const status = document.createElement("span");
       status.className = "ca-status";
       status.textContent = estate.status || "Active";
 
       item.append(name, address, status);
+
+      if (estate.estate_code) {
+        const code = document.createElement("small");
+        code.textContent = "Estate Code: " + estate.estate_code;
+        item.appendChild(code);
+      }
+
       estateList.appendChild(item);
     });
   }
+
+  /* ---------- ADD ESTATE ---------- */
+
+  function showEstateFeedback(message, type) {
+    const feedback = $("#caEstateFeedback");
+
+    feedback.textContent = message;
+    feedback.className = "ca-form-feedback " + type;
+  }
+
+  $("#caEstateForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const button = $("#caSaveEstate");
+
+    if (!currentUser || !activeOrganizationId) {
+      showEstateFeedback(
+        "Please select a valid management company.",
+        "error"
+      );
+      return;
+    }
+
+    const form = event.currentTarget;
+
+    const value = name =>
+      String(form.elements[name].value || "").trim();
+
+    const latitudeText = value("latitude");
+    const longitudeText = value("longitude");
+
+    if (
+      (latitudeText && !longitudeText) ||
+      (!latitudeText && longitudeText)
+    ) {
+      showEstateFeedback(
+        "Enter both latitude and longitude, or leave both empty.",
+        "error"
+      );
+      return;
+    }
+
+    const latitude = latitudeText ? Number(latitudeText) : null;
+    const longitude = longitudeText ? Number(longitudeText) : null;
+
+    if (
+      latitude !== null &&
+      (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)
+    ) {
+      showEstateFeedback("Latitude must be between -90 and 90.", "error");
+      return;
+    }
+
+    if (
+      longitude !== null &&
+      (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)
+    ) {
+      showEstateFeedback("Longitude must be between -180 and 180.", "error");
+      return;
+    }
+
+    const estate = {
+      organization_id: activeOrganizationId,
+      name: value("name"),
+      estate_code: value("estate_code") || null,
+      description: value("description") || null,
+      address_line1: value("address_line1"),
+      address_line2: value("address_line2") || null,
+      city: value("city"),
+      state: value("state"),
+      country: value("country"),
+      postal_code: value("postal_code") || null,
+      latitude,
+      longitude,
+      cover_image_url: value("cover_image_url") || null,
+      created_by: currentUser.id
+    };
+
+    button.disabled = true;
+    button.textContent = "Saving Estate...";
+
+    showEstateFeedback("Saving estate information...", "success");
+
+    const { error } = await supabase
+      .from("estates")
+      .insert(estate);
+
+    button.disabled = false;
+    button.textContent = "Save Estate";
+
+    if (error) {
+      console.error("Estate creation failed:", error);
+
+      showEstateFeedback(
+        "Estate could not be saved: " + error.message,
+        "error"
+      );
+      return;
+    }
+
+    form.reset();
+    $("#caEstateCountry").value = "Nigeria";
+
+    showEstateFeedback(
+      "Estate created successfully!",
+      "success"
+    );
+
+    await loadEstates(activeOrganizationId);
+  });
 
   /* ---------- COMPANY SWITCHER ---------- */
 
@@ -483,7 +789,7 @@
     await loadEstates(activeOrganizationId);
   });
 
-  /* ---------- AUTHENTICATION LISTENER ---------- */
+  /* ---------- AUTHENTICATION ---------- */
 
   async function initialiseCompanyAdmin() {
     const { data, error } = await supabase.auth.getSession();
@@ -513,4 +819,3 @@
   initialiseCompanyAdmin();
 
 })();
-
