@@ -1,6 +1,7 @@
 
 /* =====================================================
    ESTATEPRO — COMPANY ADMIN WORKSPACE
+   ESTATE CREATION + ESTATE EDITING
    ===================================================== */
 
 (() => {
@@ -18,6 +19,8 @@
   let memberships = [];
   let activeOrganizationId = null;
   let previewObjectUrl = null;
+  let editingEstateId = null;
+  let editingEstateImageUrl = null;
 
   /* ---------- STYLES ---------- */
 
@@ -277,7 +280,32 @@
       cursor: pointer;
     }
 
-    .ca-primary-btn:disabled {
+    .ca-secondary-btn {
+      margin-top: 17px;
+      margin-left: 8px;
+      padding: 12px 18px;
+      border: 1px solid #dce2eb;
+      border-radius: 8px;
+      background: white;
+      color: #46566d;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ca-edit-btn {
+      margin-top: 12px;
+      padding: 10px 16px;
+      border: 1px solid #d8b76a;
+      border-radius: 8px;
+      background: #142541;
+      color: #f0d58e;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ca-primary-btn:disabled,
+    .ca-edit-btn:disabled {
       opacity: .6;
       cursor: wait;
     }
@@ -378,8 +406,8 @@
         </div>
       </div>
 
-      <section class="ca-section">
-        <h2>Add New Estate</h2>
+      <section class="ca-section" id="caEstateFormSection">
+        <h2 id="caFormTitle">Add New Estate</h2>
 
         <form id="caEstateForm">
 
@@ -447,7 +475,7 @@
 
               <small style="color:#718096;">
                 Choose a picture from your phone. Maximum size: 5 MB.
-                JPG, PNG or WebP.
+                JPG, PNG or WebP. Leave empty to keep the current picture.
               </small>
 
               <img id="caEstatePreview"
@@ -471,6 +499,11 @@
 
           <button type="submit" class="ca-primary-btn" id="caSaveEstate">
             Save Estate
+          </button>
+
+          <button type="button" class="ca-secondary-btn"
+            id="caCancelEdit" style="display:none;">
+            Cancel Edit
           </button>
 
           <div id="caEstateFeedback" class="ca-form-feedback"></div>
@@ -634,7 +667,22 @@
 
     const { data, error } = await supabase
       .from("estates")
-      .select("id, name, estate_code, address_line1, address_line2, city, state, country, status, cover_image_url")
+      .select(`
+        id,
+        name,
+        estate_code,
+        description,
+        address_line1,
+        address_line2,
+        city,
+        state,
+        country,
+        postal_code,
+        latitude,
+        longitude,
+        status,
+        cover_image_url
+      `)
       .eq("organization_id", organizationId)
       .order("created_at", { ascending: false });
 
@@ -699,25 +747,45 @@
         item.appendChild(code);
       }
 
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "ca-edit-btn";
+      editButton.textContent = "Edit Estate";
+
+      editButton.addEventListener("click", () => {
+        startEditingEstate(estate);
+      });
+
+      item.appendChild(editButton);
       estateList.appendChild(item);
     });
   }
 
   /* ---------- ESTATE IMAGE PREVIEW ---------- */
 
-  $("#caEstateImage").addEventListener("change", event => {
-    const file = event.target.files[0];
-    const preview = $("#caEstatePreview");
-
-    preview.style.display = "none";
-    preview.removeAttribute("src");
-
+  function clearPreviewObjectUrl() {
     if (previewObjectUrl) {
       URL.revokeObjectURL(previewObjectUrl);
       previewObjectUrl = null;
     }
+  }
 
-    if (!file) return;
+  $("#caEstateImage").addEventListener("change", event => {
+    const file = event.target.files[0];
+    const preview = $("#caEstatePreview");
+
+    clearPreviewObjectUrl();
+
+    preview.style.display = "none";
+    preview.removeAttribute("src");
+
+    if (!file) {
+      if (editingEstateImageUrl) {
+        preview.src = editingEstateImageUrl;
+        preview.style.display = "block";
+      }
+      return;
+    }
 
     const allowedTypes = [
       "image/jpeg",
@@ -751,7 +819,179 @@
     feedback.className = "ca-form-feedback " + type;
   }
 
-  /* ---------- ADD ESTATE ---------- */
+  /* ---------- RESET FORM ---------- */
+
+  function resetEstateForm() {
+    const form = $("#caEstateForm");
+
+    form.reset();
+
+    $("#caEstateCountry").value = "Nigeria";
+
+    clearPreviewObjectUrl();
+
+    const preview = $("#caEstatePreview");
+    preview.style.display = "none";
+    preview.removeAttribute("src");
+
+    editingEstateId = null;
+    editingEstateImageUrl = null;
+
+    $("#caFormTitle").textContent = "Add New Estate";
+    $("#caSaveEstate").textContent = "Save Estate";
+    $("#caCancelEdit").style.display = "none";
+
+    $("#caEstateFeedback").className = "ca-form-feedback";
+    $("#caEstateFeedback").textContent = "";
+  }
+
+  /* ---------- START EDITING ---------- */
+
+  function startEditingEstate(estate) {
+    if (!estate || !estate.id) return;
+
+    editingEstateId = estate.id;
+    editingEstateImageUrl = estate.cover_image_url || null;
+
+    const form = $("#caEstateForm");
+
+    form.elements["name"].value = estate.name || "";
+    form.elements["estate_code"].value = estate.estate_code || "";
+    form.elements["country"].value = estate.country || "Nigeria";
+    form.elements["description"].value = estate.description || "";
+    form.elements["address_line1"].value = estate.address_line1 || "";
+    form.elements["address_line2"].value = estate.address_line2 || "";
+    form.elements["city"].value = estate.city || "";
+    form.elements["state"].value = estate.state || "";
+    form.elements["postal_code"].value = estate.postal_code || "";
+    form.elements["latitude"].value =
+      estate.latitude ?? "";
+    form.elements["longitude"].value =
+      estate.longitude ?? "";
+
+    form.elements["cover_image"].value = "";
+
+    clearPreviewObjectUrl();
+
+    const preview = $("#caEstatePreview");
+
+    if (editingEstateImageUrl) {
+      preview.src = editingEstateImageUrl;
+      preview.style.display = "block";
+    } else {
+      preview.removeAttribute("src");
+      preview.style.display = "none";
+    }
+
+    $("#caFormTitle").textContent = "Edit Estate";
+    $("#caSaveEstate").textContent = "Update Estate";
+    $("#caCancelEdit").style.display = "inline-block";
+
+    $("#caEstateFeedback").className = "ca-form-feedback";
+    $("#caEstateFeedback").textContent = "";
+
+    $("#caEstateFormSection").scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+  }
+
+  $("#caCancelEdit").addEventListener("click", () => {
+    resetEstateForm();
+  });
+
+  /* ---------- VALIDATE COORDINATES ---------- */
+
+  function getCoordinates(form) {
+    const latitudeText = String(
+      form.elements["latitude"].value || ""
+    ).trim();
+
+    const longitudeText = String(
+      form.elements["longitude"].value || ""
+    ).trim();
+
+    if (
+      (latitudeText && !longitudeText) ||
+      (!latitudeText && longitudeText)
+    ) {
+      throw new Error(
+        "Enter both latitude and longitude, or leave both empty."
+      );
+    }
+
+    const latitude = latitudeText ? Number(latitudeText) : null;
+    const longitude = longitudeText ? Number(longitudeText) : null;
+
+    if (
+      latitude !== null &&
+      (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)
+    ) {
+      throw new Error("Latitude must be between -90 and 90.");
+    }
+
+    if (
+      longitude !== null &&
+      (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)
+    ) {
+      throw new Error("Longitude must be between -180 and 180.");
+    }
+
+    return { latitude, longitude };
+  }
+
+  /* ---------- UPLOAD ESTATE PICTURE ---------- */
+
+  async function uploadEstatePicture(file) {
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      throw new Error("Please select a JPG, PNG or WebP image.");
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error("Image must not exceed 5 MB.");
+    }
+
+    const extensions = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp"
+    };
+
+    const uniqueId = crypto.randomUUID
+      ? crypto.randomUUID()
+      : Date.now() + "-" + Math.random().toString(36).slice(2);
+
+    const fileName =
+      uniqueId + "." + extensions[file.type];
+
+    const path = activeOrganizationId + "/" + fileName;
+
+    const { error } = await supabase.storage
+      .from("estate-photos")
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (error) throw error;
+
+    const { data } = supabase.storage
+      .from("estate-photos")
+      .getPublicUrl(path);
+
+    return {
+      url: data.publicUrl,
+      path
+    };
+  }
+
+  /* ---------- SAVE OR UPDATE ESTATE ---------- */
 
   $("#caEstateForm").addEventListener("submit", async event => {
     event.preventDefault();
@@ -770,116 +1010,34 @@
     const value = name =>
       String(form.elements[name].value || "").trim();
 
-    const latitudeText = value("latitude");
-    const longitudeText = value("longitude");
-
-    if (
-      (latitudeText && !longitudeText) ||
-      (!latitudeText && longitudeText)
-    ) {
-      showEstateFeedback(
-        "Enter both latitude and longitude, or leave both empty.",
-        "error"
-      );
-      return;
-    }
-
-    const latitude = latitudeText ? Number(latitudeText) : null;
-    const longitude = longitudeText ? Number(longitudeText) : null;
-
-    if (
-      latitude !== null &&
-      (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)
-    ) {
-      showEstateFeedback(
-        "Latitude must be between -90 and 90.",
-        "error"
-      );
-      return;
-    }
-
-    if (
-      longitude !== null &&
-      (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)
-    ) {
-      showEstateFeedback(
-        "Longitude must be between -180 and 180.",
-        "error"
-      );
-      return;
-    }
-
-    const imageFile = form.elements["cover_image"].files[0];
-
-    let imageUrl = null;
     let uploadedImagePath = null;
 
     button.disabled = true;
-    button.textContent = "Saving Estate...";
+    button.textContent = editingEstateId
+      ? "Updating Estate..."
+      : "Saving Estate...";
 
     try {
-      /* ---------- VALIDATE AND UPLOAD IMAGE ---------- */
+      const { latitude, longitude } = getCoordinates(form);
 
+      const imageFile = form.elements["cover_image"].files[0];
+
+      let imageUrl = editingEstateImageUrl;
+
+      /* Upload a new picture only if one was selected. */
       if (imageFile) {
-        const allowedTypes = [
-          "image/jpeg",
-          "image/png",
-          "image/webp"
-        ];
-
-        if (!allowedTypes.includes(imageFile.type)) {
-          throw new Error(
-            "Please select a JPG, PNG or WebP image."
-          );
-        }
-
-        if (imageFile.size > 5 * 1024 * 1024) {
-          throw new Error("Image must not exceed 5 MB.");
-        }
-
-        const extensions = {
-          "image/jpeg": "jpg",
-          "image/png": "png",
-          "image/webp": "webp"
-        };
-
-        const uniqueId = crypto.randomUUID
-          ? crypto.randomUUID()
-          : Date.now() + "-" + Math.random().toString(36).slice(2);
-
-        const fileName =
-          uniqueId + "." + extensions[imageFile.type];
-
-        uploadedImagePath =
-          activeOrganizationId + "/" + fileName;
-
         showEstateFeedback(
           "Uploading estate picture...",
           "success"
         );
 
-        const { error: uploadError } = await supabase.storage
-          .from("estate-photos")
-          .upload(uploadedImagePath, imageFile, {
-            contentType: imageFile.type,
-            upsert: false
-          });
+        const uploaded = await uploadEstatePicture(imageFile);
 
-        if (uploadError) {
-          throw uploadError;
-        }
-
-        const { data: publicUrlData } = supabase.storage
-          .from("estate-photos")
-          .getPublicUrl(uploadedImagePath);
-
-        imageUrl = publicUrlData.publicUrl;
+        imageUrl = uploaded.url;
+        uploadedImagePath = uploaded.path;
       }
 
-      /* ---------- SAVE ESTATE DETAILS ---------- */
-
       const estate = {
-        organization_id: activeOrganizationId,
         name: value("name"),
         estate_code: value("estate_code") || null,
         description: value("description") || null,
@@ -891,48 +1049,80 @@
         postal_code: value("postal_code") || null,
         latitude,
         longitude,
-        cover_image_url: imageUrl,
-        created_by: currentUser.id
+        cover_image_url: imageUrl
       };
 
-      showEstateFeedback(
-        "Saving estate information...",
-        "success"
-      );
+      if (!estate.name || !estate.address_line1 ||
+          !estate.city || !estate.state || !estate.country) {
+        throw new Error("Please complete all required fields.");
+      }
 
-      const { error } = await supabase
-        .from("estates")
-        .insert(estate);
+      let result;
 
-      if (error) {
-        throw error;
+      if (editingEstateId) {
+        /* ---------- UPDATE EXISTING ESTATE ---------- */
+
+        showEstateFeedback(
+          "Updating estate information...",
+          "success"
+        );
+
+        result = await supabase
+          .from("estates")
+          .update(estate)
+          .eq("id", editingEstateId)
+          .eq("organization_id", activeOrganizationId)
+          .select("id")
+          .maybeSingle();
+
+        if (result.error) throw result.error;
+
+        if (!result.data) {
+          throw new Error(
+            "No estate was updated. Check your Company Admin permissions."
+          );
+        }
+
+      } else {
+        /* ---------- CREATE NEW ESTATE ---------- */
+
+        showEstateFeedback(
+          "Saving estate information...",
+          "success"
+        );
+
+        result = await supabase
+          .from("estates")
+          .insert({
+            ...estate,
+            organization_id: activeOrganizationId,
+            created_by: currentUser.id
+          })
+          .select("id")
+          .single();
+
+        if (result.error) throw result.error;
       }
 
       /* ---------- SUCCESS ---------- */
 
-      form.reset();
-      $("#caEstateCountry").value = "Nigeria";
+      const wasEditing = Boolean(editingEstateId);
 
-      const preview = $("#caEstatePreview");
-      preview.style.display = "none";
-      preview.removeAttribute("src");
-
-      if (previewObjectUrl) {
-        URL.revokeObjectURL(previewObjectUrl);
-        previewObjectUrl = null;
-      }
+      resetEstateForm();
 
       showEstateFeedback(
-        "Estate and picture saved successfully!",
+        wasEditing
+          ? "Estate details updated successfully!"
+          : "Estate and picture saved successfully!",
         "success"
       );
 
       await loadEstates(activeOrganizationId);
 
     } catch (error) {
-      console.error("Estate creation failed:", error);
+      console.error("Estate save failed:", error);
 
-      /* Remove uploaded picture if estate saving failed. */
+      /* Clean up a newly uploaded image if saving failed. */
       if (uploadedImagePath) {
         const { error: cleanupError } = await supabase.storage
           .from("estate-photos")
@@ -954,13 +1144,17 @@
 
     } finally {
       button.disabled = false;
-      button.textContent = "Save Estate";
+
+      button.textContent = editingEstateId
+        ? "Update Estate"
+        : "Save Estate";
     }
   });
 
   /* ---------- COMPANY SWITCHER ---------- */
 
   $("#caCompanySelect").addEventListener("change", async event => {
+    resetEstateForm();
     activeOrganizationId = event.target.value;
 
     await loadEstates(activeOrganizationId);
@@ -983,6 +1177,7 @@
         currentUser = null;
         memberships = [];
         activeOrganizationId = null;
+        resetEstateForm();
         hideAdminButton();
         return;
       }
