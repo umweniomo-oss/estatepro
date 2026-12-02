@@ -10,7 +10,8 @@
   const supabase = window.supabaseClient;
   if (!supabase) return;
 
-  const $ = (selector, root = document) => root.querySelector(selector);
+  const $ = (selector, root = document) =>
+  root.querySelector(selector) || section.querySelector(selector);
 
   let user = null;
   let companyId = null;
