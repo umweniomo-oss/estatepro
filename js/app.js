@@ -178,6 +178,7 @@ authStyles.textContent = `
   cursor:pointer;
   margin-left:12px;
 }
+
 .role-badge {
   display: inline-block;
   padding: 8px 12px;
@@ -253,7 +254,7 @@ authScreen.innerHTML = `
 
 document.body.prepend(authScreen);
 
-/* Hide dashboard until authentication succeeds. */
+/* ---------- HIDE DASHBOARD UNTIL LOGIN ---------- */
 
 appShell.hidden = true;
 mobileNav.hidden = true;
@@ -308,14 +309,19 @@ $("#authSwitchButton").addEventListener("click", () => {
   setAuthMode(authMode === "login" ? "register" : "login");
 });
 
+/* ---------- SHOW DASHBOARD ---------- */
+
 function showDashboard(session) {
   currentUser = session.user;
-loadUserRole();
+
   authScreen.hidden = true;
   appShell.hidden = false;
   mobileNav.hidden = false;
 
+  loadUserRole();
+
   const email = currentUser.email || "Signed-in user";
+
   const displayName =
     currentUser.user_metadata?.full_name ||
     email.split("@")[0];
@@ -348,6 +354,9 @@ loadUserRole();
     $(".top-actions").append(logout);
   }
 }
+
+/* ---------- USER ROLE IDENTIFICATION ---------- */
+
 async function loadUserRole() {
   if (!currentUser) return;
 
@@ -365,7 +374,7 @@ async function loadUserRole() {
 
   badge.textContent = "Checking role...";
 
-  // First check platform-level role
+  // Check platform-level role first.
   const { data: platformData, error: platformError } =
     await supabaseClient
       .from("platform_roles")
@@ -375,7 +384,7 @@ async function loadUserRole() {
 
   if (platformError) {
     badge.textContent = "Role unavailable";
-    console.error(platformError.message);
+    console.error("Platform role error:", platformError.message);
     return;
   }
 
@@ -384,7 +393,7 @@ async function loadUserRole() {
     return;
   }
 
-  // Then check company membership
+  // Check organisation membership.
   const { data: membership, error: membershipError } =
     await supabaseClient
       .from("organization_memberships")
@@ -396,7 +405,7 @@ async function loadUserRole() {
 
   if (membershipError) {
     badge.textContent = "Role unavailable";
-    console.error(membershipError.message);
+    console.error("Membership role error:", membershipError.message);
     return;
   }
 
@@ -409,31 +418,15 @@ async function loadUserRole() {
     tenant: "TENANT"
   };
 
-  badge.textContent = roleLabels[membership?.role] || "STANDARD ACCOUNT";
+  badge.textContent =
+    roleLabels[membership?.role] || "STANDARD ACCOUNT";
 }
 
-
-  badge.textContent = "Checking role...";
-
-  const { data, error } = await supabaseClient
-    .from("platform_roles")
-    .select("role")
-    .eq("user_id", currentUser.id)
-    .maybeSingle();
-
-  if (error) {
-    badge.textContent = "Role unavailable";
-    console.error("Role lookup failed:", error.message);
-    return;
-  }
-
-  badge.textContent = data?.role === "super_admin"
-    ? "PLATFORM SUPER ADMIN"
-    : "STANDARD ACCOUNT";
-}
+/* ---------- LOGIN SCREEN ---------- */
 
 function showLogin() {
   currentUser = null;
+
   authScreen.hidden = false;
   appShell.hidden = true;
   mobileNav.hidden = true;
@@ -441,8 +434,13 @@ function showLogin() {
   const logout = $("#logoutBtn");
   if (logout) logout.remove();
 
+  const badge = $("#userRoleBadge");
+  if (badge) badge.remove();
+
   setAuthMode("login");
 }
+
+/* ---------- SIGN OUT ---------- */
 
 async function signOut() {
   const { error } = await supabaseClient.auth.signOut();
@@ -473,6 +471,7 @@ $("#authForm").addEventListener("submit", async (event) => {
   const fullName = $("#authName").value.trim();
 
   const submitButton = $("#authSubmit");
+
   submitButton.disabled = true;
   submitButton.textContent = "Please wait...";
 
@@ -498,7 +497,9 @@ $("#authForm").addEventListener("submit", async (event) => {
         showAuthMessage(
           "Your account has been created. Please check your email and confirm your address before signing in."
         );
+
         setAuthMode("login");
+
         showAuthMessage(
           "Your account has been created. Please check your email and confirm your address before signing in."
         );
@@ -521,6 +522,7 @@ $("#authForm").addEventListener("submit", async (event) => {
     );
   } finally {
     submitButton.disabled = false;
+
     submitButton.textContent =
       authMode === "register" ? "Create account" : "Sign in";
   }
@@ -564,7 +566,9 @@ async function initialiseAuthentication() {
 function showToast(message) {
   toast.textContent = message;
   toast.classList.add("show");
+
   window.clearTimeout(showToast.timer);
+
   showToast.timer = window.setTimeout(
     () => toast.classList.remove("show"),
     2800
@@ -599,7 +603,9 @@ document.addEventListener("keydown", (event) => {
 
 function loadEstates() {
   try {
-    return JSON.parse(localStorage.getItem("estatepro_estates") || "[]");
+    return JSON.parse(
+      localStorage.getItem("estatepro_estates") || "[]"
+    );
   } catch {
     return [];
   }
@@ -623,6 +629,7 @@ function renderEstates() {
     const tag = document.createElement("span");
     tag.className = "photo-tag";
     tag.textContent = estate.type.toUpperCase();
+
     photo.append(tag);
 
     const info = document.createElement("div");
@@ -654,6 +661,8 @@ function renderEstates() {
 }
 
 renderEstates();
+
+/* ---------- SAVE NEW ESTATE LOCALLY ---------- */
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -702,6 +711,7 @@ function renderNewEstate(estate) {
   const tag = document.createElement("span");
   tag.className = "photo-tag";
   tag.textContent = estate.type.toUpperCase();
+
   photo.append(tag);
 
   const info = document.createElement("div");
@@ -728,6 +738,7 @@ function renderNewEstate(estate) {
   meta.textContent = "0 units • Not yet configured";
 
   card.append(photo, info, meta);
+
   $("#estateList").prepend(card);
 }
 
