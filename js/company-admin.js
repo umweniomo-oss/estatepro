@@ -2,6 +2,7 @@
 /* =====================================================
    ESTATEPRO — COMPANY ADMIN WORKSPACE
    ESTATE CREATION + ESTATE EDITING
+   PROPERTY MANAGEMENT WORKSPACE EVENT ENABLED
    ===================================================== */
 
 (() => {
@@ -535,6 +536,12 @@
 
   function openWorkspace() {
     overlay.classList.add("open");
+
+    // Notify Property Management that the workspace is open.
+    window.dispatchEvent(
+      new Event("estatepro:company-workspace-open")
+    );
+
     loadCompanyData();
   }
 
@@ -1024,7 +1031,6 @@
 
       let imageUrl = editingEstateImageUrl;
 
-      /* Upload a new picture only if one was selected. */
       if (imageFile) {
         showEstateFeedback(
           "Uploading estate picture...",
@@ -1060,13 +1066,6 @@
       let result;
 
       if (editingEstateId) {
-        /* ---------- UPDATE EXISTING ESTATE ---------- */
-
-        showEstateFeedback(
-          "Updating estate information...",
-          "success"
-        );
-
         result = await supabase
           .from("estates")
           .update(estate)
@@ -1084,13 +1083,6 @@
         }
 
       } else {
-        /* ---------- CREATE NEW ESTATE ---------- */
-
-        showEstateFeedback(
-          "Saving estate information...",
-          "success"
-        );
-
         result = await supabase
           .from("estates")
           .insert({
@@ -1103,8 +1095,6 @@
 
         if (result.error) throw result.error;
       }
-
-      /* ---------- SUCCESS ---------- */
 
       const wasEditing = Boolean(editingEstateId);
 
@@ -1122,7 +1112,6 @@
     } catch (error) {
       console.error("Estate save failed:", error);
 
-      /* Clean up a newly uploaded image if saving failed. */
       if (uploadedImagePath) {
         const { error: cleanupError } = await supabase.storage
           .from("estate-photos")
