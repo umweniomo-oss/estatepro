@@ -1,13 +1,15 @@
 
 /* =====================================================
    ESTATEPRO — PROPERTY & UNIT MANAGEMENT
-   Corrected version — works alongside company-admin.js
+   Corrected version — company workspace detection,
+   dynamic company switching, property and unit editing
    ===================================================== */
 
 (() => {
   "use strict";
 
   const supabase = window.supabaseClient;
+
   if (!supabase) {
     console.error("Property Management: Supabase client unavailable.");
     return;
@@ -20,6 +22,7 @@
   let editingPropertyId = null;
   let editingUnitId = null;
   let activePropertyId = null;
+  let workspaceObserver = null;
 
   /* ---------- STYLES ---------- */
 
@@ -210,11 +213,8 @@
 
           <div class="pm-field full">
             <label for="pmPropertyName">Property Name *</label>
-            <input
-              id="pmPropertyName"
-              required
-              placeholder="e.g. Block A, Shopping Plaza, Villa 1"
-            >
+            <input id="pmPropertyName" required
+              placeholder="e.g. Block A, Shopping Plaza, Villa 1">
           </div>
 
           <div class="pm-field">
@@ -237,10 +237,8 @@
 
           <div class="pm-field full">
             <label for="pmPropertyDescription">Description</label>
-            <textarea
-              id="pmPropertyDescription"
-              placeholder="Optional property description"
-            ></textarea>
+            <textarea id="pmPropertyDescription"
+              placeholder="Optional property description"></textarea>
           </div>
 
           <div class="pm-field">
@@ -259,12 +257,8 @@
           Save Property
         </button>
 
-        <button
-          class="pm-btn alt"
-          id="pmCancelProperty"
-          type="button"
-          hidden
-        >Cancel</button>
+        <button class="pm-btn alt" id="pmCancelProperty"
+          type="button" hidden>Cancel</button>
 
         <div id="pmPropertyFeedback" class="pm-feedback"></div>
       </form>
@@ -272,7 +266,6 @@
 
     <div class="pm-panel">
       <h3>Property Directory</h3>
-
       <div id="pmPropertyList" class="pm-empty">
         Select a company to load its estates.
       </div>
@@ -281,9 +274,7 @@
     <div class="pm-panel" id="pmUnitPanel" hidden>
 
       <h3 id="pmUnitTitle">Add Unit</h3>
-
       <p id="pmUnitPropertyName" class="pm-muted"></p>
-
       <div id="pmInheritedAddress" class="pm-address"></div>
 
       <form id="pmUnitForm">
@@ -291,19 +282,14 @@
 
           <div class="pm-field">
             <label for="pmUnitCode">Unit Code / Number *</label>
-            <input
-              id="pmUnitCode"
-              required
-              placeholder="e.g. House 1, Flat 2, Shop 4"
-            >
+            <input id="pmUnitCode" required
+              placeholder="e.g. House 1, Flat 2, Shop 4">
           </div>
 
           <div class="pm-field">
             <label for="pmUnitType">Unit Type</label>
-            <input
-              id="pmUnitType"
-              placeholder="e.g. 3-bedroom flat, Shop"
-            >
+            <input id="pmUnitType"
+              placeholder="e.g. 3-bedroom flat, Shop">
           </div>
 
           <div class="pm-field">
@@ -348,30 +334,20 @@
           Save Unit
         </button>
 
-        <button
-          class="pm-btn alt"
-          id="pmCancelUnit"
-          type="button"
-          hidden
-        >Cancel</button>
+        <button class="pm-btn alt" id="pmCancelUnit"
+          type="button" hidden>Cancel</button>
 
         <div id="pmUnitFeedback" class="pm-feedback"></div>
       </form>
 
       <div class="pm-panel">
         <h3>Units in this Property</h3>
-
         <div id="pmUnitList" class="pm-empty">
           Loading units...
         </div>
       </div>
     </div>
   `;
-
-  /* ---------- SELECTOR HELPER ---------- */
-
-  // Elements inside this feature are selected from its own section.
-  // The section is created before any event handlers are attached.
 
   const $ = (selector, root = section) =>
     root.querySelector(selector);
@@ -382,18 +358,42 @@
     const estateList = document.querySelector("#caEstateList");
     const estateSection = estateList?.closest(".ca-section");
 
-    if (!estateSection) {
-      console.warn(
-        "Property Management: Company Admin Estate Directory not found yet."
-      );
-      return false;
-    }
+    if (!estateSection) return false;
 
     if (!section.isConnected) {
       estateSection.insertAdjacentElement("afterend", section);
     }
 
+    if (workspaceObserver) {
+      workspaceObserver.disconnect();
+      workspaceObserver = null;
+    }
+
     return true;
+  }
+
+  function waitForCompanyWorkspace() {
+    if (mount()) {
+      loadEstates().catch(error => {
+        console.error("Property Management loading error:", error);
+      });
+      return;
+    }
+
+    if (workspaceObserver) return;
+
+    workspaceObserver = new MutationObserver(() => {
+      if (mount()) {
+        loadEstates().catch(error => {
+          console.error("Property Management loading error:", error);
+        });
+      }
+    });
+
+    workspaceObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
   }
 
   /* ---------- HELPERS ---------- */
@@ -458,13 +458,13 @@
     if (error) throw error;
 
     if (!rows?.length) {
+      if (workspaceObserver) workspaceObserver.disconnect();
+      workspaceObserver = null;
       section.remove();
       return;
     }
 
-    if (!mount()) return;
-
-    await loadEstates();
+    waitForCompanyWorkspace();
   }
 
   /* ---------- LOAD ESTATES ---------- */
@@ -534,10 +534,8 @@
 
     estates.forEach(estate => {
       const option = document.createElement("option");
-
       option.value = estate.id;
       option.textContent = estate.name;
-
       select.appendChild(option);
     });
 
@@ -547,7 +545,6 @@
 
     if (!estates.length) {
       properties = [];
-
       $("#pmPropertyList").textContent =
         "Add an estate first before adding properties.";
 
@@ -612,7 +609,6 @@
 
       const details = document.createElement("span");
       details.className = "pm-muted";
-
       details.textContent =
         (property.property_type || "property").replace(/_/g, " ") +
         " · " + (property.status || "active");
@@ -629,19 +625,13 @@
       edit.className = "pm-btn alt";
       edit.type = "button";
       edit.textContent = "Edit Property";
-
-      edit.addEventListener("click", () => {
-        editProperty(property);
-      });
+      edit.addEventListener("click", () => editProperty(property));
 
       const units = document.createElement("button");
       units.className = "pm-btn";
       units.type = "button";
       units.textContent = "Manage Units";
-
-      units.addEventListener("click", () => {
-        openUnits(property);
-      });
+      units.addEventListener("click", () => openUnits(property));
 
       card.append(title, details, address, edit, units);
       list.appendChild(card);
@@ -696,21 +686,15 @@
       const lng = numberOrNull($("#pmPropertyLng").value);
 
       if ((lat === null) !== (lng === null)) {
-        throw new Error(
-          "Enter both coordinates or leave both empty."
-        );
+        throw new Error("Enter both coordinates or leave both empty.");
       }
 
       if (lat !== null && (lat < -90 || lat > 90)) {
-        throw new Error(
-          "Latitude must be between -90 and 90."
-        );
+        throw new Error("Latitude must be between -90 and 90.");
       }
 
       if (lng !== null && (lng < -180 || lng > 180)) {
-        throw new Error(
-          "Longitude must be between -180 and 180."
-        );
+        throw new Error("Longitude must be between -180 and 180.");
       }
 
       const record = {
@@ -718,16 +702,13 @@
         property_name: $("#pmPropertyName").value.trim(),
         property_type: $("#pmPropertyType").value,
         status: $("#pmPropertyStatus").value,
-        description:
-          $("#pmPropertyDescription").value.trim() || null,
+        description: $("#pmPropertyDescription").value.trim() || null,
         latitude: lat,
         longitude: lng
       };
 
       if (!record.property_name || !record.estate_id) {
-        throw new Error(
-          "Choose an estate and enter a property name."
-        );
+        throw new Error("Choose an estate and enter a property name.");
       }
 
       let result;
@@ -750,9 +731,7 @@
       if (result.error) throw result.error;
 
       if (!result.data) {
-        throw new Error(
-          "No property was saved. Check your permissions."
-        );
+        throw new Error("No property was saved. Check your permissions.");
       }
 
       resetPropertyForm();
@@ -774,23 +753,18 @@
 
     } finally {
       button.disabled = false;
-
       button.textContent = editingPropertyId
         ? "Update Property"
         : "Save Property";
     }
   });
 
-  $("#pmCancelProperty").addEventListener("click", () => {
-    resetPropertyForm();
-  });
+  $("#pmCancelProperty").addEventListener("click", resetPropertyForm);
 
   $("#pmEstate").addEventListener("change", async () => {
     resetPropertyForm();
-
     $("#pmUnitPanel").hidden = true;
     activePropertyId = null;
-
     await loadProperties();
   });
 
@@ -803,18 +777,13 @@
     const panel = $("#pmUnitPanel");
     panel.hidden = false;
 
-    $("#pmUnitPropertyName").textContent =
-      property.property_name;
+    $("#pmUnitPropertyName").textContent = property.property_name;
 
-    const estate = estates.find(
-      x => x.id === property.estate_id
-    );
+    const estate = estates.find(x => x.id === property.estate_id);
 
     $("#pmInheritedAddress").textContent =
       "Estate address: " +
-      (estate
-        ? addressOf(estate)
-        : "Estate address unavailable");
+      (estate ? addressOf(estate) : "Estate address unavailable");
 
     resetUnitForm();
 
@@ -853,8 +822,7 @@
       .order("unit_code");
 
     if (error) {
-      list.textContent =
-        "Unable to load units: " + error.message;
+      list.textContent = "Unable to load units: " + error.message;
       return;
     }
 
@@ -862,8 +830,7 @@
 
     if (!data?.length) {
       list.className = "pm-empty";
-      list.textContent =
-        "No units have been added to this property yet.";
+      list.textContent = "No units have been added to this property yet.";
       return;
     }
 
@@ -878,46 +845,30 @@
 
       const info = document.createElement("span");
       info.className = "pm-muted";
-
       info.textContent = [
         unit.unit_type,
         unit.floor_label,
-        unit.bedrooms != null
-          ? unit.bedrooms + " bedrooms"
-          : null,
-        unit.bathrooms != null
-          ? unit.bathrooms + " bathrooms"
-          : null,
-        unit.size_sqm != null
-          ? unit.size_sqm + " sqm"
-          : null
+        unit.bedrooms != null ? unit.bedrooms + " bedrooms" : null,
+        unit.bathrooms != null ? unit.bathrooms + " bathrooms" : null,
+        unit.size_sqm != null ? unit.size_sqm + " sqm" : null
       ].filter(Boolean).join(" · ");
 
       const rent = document.createElement("span");
       rent.className = "pm-muted";
-
       rent.textContent = unit.monthly_rent != null
         ? "Monthly rent: ₦" +
           Number(unit.monthly_rent).toLocaleString("en-NG")
         : "Rent not specified";
 
+      const property = properties.find(x => x.id === unit.property_id);
+      const estate = estates.find(x => x.id === property?.estate_id);
+
       const address = document.createElement("span");
       address.className = "pm-muted";
-
-      const property = properties.find(
-        x => x.id === unit.property_id
-      );
-
-      const estate = estates.find(
-        x => x.id === property?.estate_id
-      );
-
-      address.textContent =
-        "Address: " +
-        [
-          unit.unit_code,
-          estate ? addressOf(estate) : ""
-        ].filter(Boolean).join(", ");
+      address.textContent = "Address: " + [
+        unit.unit_code,
+        estate ? addressOf(estate) : ""
+      ].filter(Boolean).join(", ");
 
       const status = document.createElement("span");
       status.className = "pm-tag";
@@ -927,20 +878,9 @@
       edit.className = "pm-btn alt";
       edit.type = "button";
       edit.textContent = "Edit Unit";
+      edit.addEventListener("click", () => editUnit(unit));
 
-      edit.addEventListener("click", () => {
-        editUnit(unit);
-      });
-
-      card.append(
-        title,
-        info,
-        rent,
-        address,
-        status,
-        edit
-      );
-
+      card.append(title, info, rent, address, status, edit);
       list.appendChild(card);
     });
   }
@@ -997,10 +937,8 @@
       const record = {
         property_id: activePropertyId,
         unit_code: $("#pmUnitCode").value.trim(),
-        unit_type:
-          $("#pmUnitType").value.trim() || null,
-        floor_label:
-          $("#pmFloor").value.trim() || null,
+        unit_type: $("#pmUnitType").value.trim() || null,
+        floor_label: $("#pmFloor").value.trim() || null,
         bedrooms: numberOrNull($("#pmBedrooms").value),
         bathrooms: numberOrNull($("#pmBathrooms").value),
         size_sqm: numberOrNull($("#pmSize").value),
@@ -1019,10 +957,7 @@
         "size_sqm",
         "monthly_rent"
       ]) {
-        if (
-          record[field] !== null &&
-          record[field] < 0
-        ) {
+        if (record[field] !== null && record[field] < 0) {
           throw new Error(
             "Bedrooms, bathrooms, size and rent cannot be negative."
           );
@@ -1049,18 +984,12 @@
       if (result.error) throw result.error;
 
       if (!result.data) {
-        throw new Error(
-          "No unit was saved. Check your permissions."
-        );
+        throw new Error("No unit was saved. Check your permissions.");
       }
 
       resetUnitForm();
 
-      feedback(
-        "pmUnitFeedback",
-        "Unit saved successfully.",
-        "ok"
-      );
+      feedback("pmUnitFeedback", "Unit saved successfully.", "ok");
 
       await loadUnits();
 
@@ -1073,23 +1002,19 @@
 
     } finally {
       button.disabled = false;
-
       button.textContent = editingUnitId
         ? "Update Unit"
         : "Save Unit";
     }
   });
 
-  $("#pmCancelUnit").addEventListener("click", () => {
-    resetUnitForm();
-  });
+  $("#pmCancelUnit").addEventListener("click", resetUnitForm);
 
   /* ---------- COMPANY SWITCHER ---------- */
 
-  const companySelect =
-    document.querySelector("#caCompanySelect");
+  document.addEventListener("change", async event => {
+    if (!event.target.matches("#caCompanySelect")) return;
 
-  companySelect?.addEventListener("change", async () => {
     $("#pmUnitPanel").hidden = true;
 
     activePropertyId = null;
@@ -1109,8 +1034,7 @@
 
   async function initialise() {
     try {
-      const { data, error } =
-        await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
 
       if (error) throw error;
 
@@ -1120,31 +1044,34 @@
         await checkAccess();
       }
 
-      supabase.auth.onAuthStateChange(
-        (event, session) => {
-          if (event === "SIGNED_OUT") {
-            user = null;
-            companyId = null;
-            estates = [];
-            properties = [];
-            activePropertyId = null;
+      supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "SIGNED_OUT") {
+          user = null;
+          companyId = null;
+          estates = [];
+          properties = [];
+          activePropertyId = null;
 
-            section.remove();
-            return;
+          if (workspaceObserver) {
+            workspaceObserver.disconnect();
+            workspaceObserver = null;
           }
 
-          if (session?.user) {
-            user = session.user;
-
-            checkAccess().catch(error => {
-              console.error(
-                "Property Management access error:",
-                error
-              );
-            });
-          }
+          section.remove();
+          return;
         }
-      );
+
+        if (session?.user) {
+          user = session.user;
+
+          checkAccess().catch(error => {
+            console.error(
+              "Property Management access error:",
+              error
+            );
+          });
+        }
+      });
 
     } catch (error) {
       console.error(
