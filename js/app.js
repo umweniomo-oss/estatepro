@@ -365,6 +365,56 @@ async function loadUserRole() {
 
   badge.textContent = "Checking role...";
 
+  // First check platform-level role
+  const { data: platformData, error: platformError } =
+    await supabaseClient
+      .from("platform_roles")
+      .select("role")
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+
+  if (platformError) {
+    badge.textContent = "Role unavailable";
+    console.error(platformError.message);
+    return;
+  }
+
+  if (platformData?.role === "super_admin") {
+    badge.textContent = "PLATFORM SUPER ADMIN";
+    return;
+  }
+
+  // Then check company membership
+  const { data: membership, error: membershipError } =
+    await supabaseClient
+      .from("organization_memberships")
+      .select("role")
+      .eq("user_id", currentUser.id)
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle();
+
+  if (membershipError) {
+    badge.textContent = "Role unavailable";
+    console.error(membershipError.message);
+    return;
+  }
+
+  const roleLabels = {
+    company_admin: "COMPANY ADMIN",
+    estate_admin: "ESTATE ADMIN",
+    finance_officer: "FINANCE OFFICER",
+    staff: "STAFF",
+    landlord: "LANDLORD",
+    tenant: "TENANT"
+  };
+
+  badge.textContent = roleLabels[membership?.role] || "STANDARD ACCOUNT";
+}
+
+
+  badge.textContent = "Checking role...";
+
   const { data, error } = await supabaseClient
     .from("platform_roles")
     .select("role")
