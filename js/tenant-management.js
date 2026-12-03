@@ -807,14 +807,44 @@
       ));
 
       if (tenant.passport_photo_path) {
-        actions.appendChild(makeButton(
-          "View Passport Photo",
-          () => viewTenantDocument(
-            tenant.passport_photo_path,
-            "Passport photograph"
-          ),
-          "light"
-        ));
+  actions.appendChild(makeButton(
+    "View Passport Photo",
+    () => viewTenantDocument(
+      tenant.passport_photo_path,
+      "Passport photograph"
+    ),
+    "light"
+  ));
+
+  actions.appendChild(makeButton(
+    "Download Passport",
+    () => downloadTenantDocument(
+      tenant.passport_photo_path,
+      "Passport photograph"
+    ),
+    "light"
+  ));
+}
+
+if (tenant.id_document_path) {
+  actions.appendChild(makeButton(
+    "View ID Document",
+    () => viewTenantDocument(
+      tenant.id_document_path,
+      "Identification document"
+    ),
+    "light"
+  ));
+
+  actions.appendChild(makeButton(
+    "Download ID",
+    () => downloadTenantDocument(
+      tenant.id_document_path,
+      "Identification document"
+    ),
+    "light"
+  ));
+}
       }
 
       if (tenant.id_document_path) {
