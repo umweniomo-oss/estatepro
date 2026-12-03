@@ -2,6 +2,7 @@
 /* =====================================================
    ESTATEPRO — TENANT MANAGEMENT
    TENANT REGISTRATION + TENANCY MANAGEMENT
+   PASSPORT PHOTO + ID DOCUMENT UPLOAD
    EDITABLE AGREEMENT + VERSION HISTORY
    SIGNATURE UPLOAD + MANAGEMENT REVIEW
    ===================================================== */
@@ -28,6 +29,8 @@
   let loading = false;
 
   const BUCKET = "tenancy-agreements";
+  const TENANT_DOCUMENT_BUCKET = "tenant-documents";
+  const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 
   /* ---------- STYLES ---------- */
 
@@ -83,6 +86,17 @@
     }
 
     .tm-field textarea { min-height:75px; }
+
+    .tm-field input[type="file"] {
+      background:#f8fafc;
+      font-size:12px;
+    }
+
+    .tm-field small {
+      color:#718096;
+      font-size:11px;
+      line-height:1.5;
+    }
 
     .tm-btn {
       margin-top:15px;
@@ -199,6 +213,32 @@
       background:#fff0f0;
       color:#a32f2f;
       border-color:#f0cccc;
+    }
+
+    .tm-tenant-photo {
+      width:65px;
+      height:65px;
+      flex-shrink:0;
+      border-radius:10px;
+      object-fit:cover;
+      background:#edf2f8;
+      border:1px solid #e5eaf1;
+    }
+
+    .tm-tenant-heading {
+      display:flex;
+      align-items:center;
+      gap:13px;
+    }
+
+    .tm-document-note {
+      margin-top:8px;
+      padding:10px;
+      border-radius:8px;
+      background:#f4f7fb;
+      color:#53647c;
+      font-size:11px;
+      line-height:1.6;
     }
 
     #tmAgreementEditor {
@@ -319,6 +359,37 @@
           <div class="tm-field full">
             <label>Residential Address</label>
             <textarea id="tmAddress"></textarea>
+          </div>
+
+          <div class="tm-field full">
+            <label>Passport Photograph *</label>
+            <input
+              id="tmPassportPhoto"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+            >
+            <small>
+              Required for new tenant registrations.
+              JPG, PNG or WEBP. Maximum size: 10 MB.
+            </small>
+          </div>
+
+          <div class="tm-field full">
+            <label>Valid Identification Document (Optional)</label>
+            <input
+              id="tmIdDocument"
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            >
+            <small>
+              National ID, driver's licence or passport bio-data page.
+              PDF, JPG or PNG. Maximum size: 10 MB.
+            </small>
+          </div>
+
+          <div class="tm-field full">
+            <div id="tmExistingDocuments" class="tm-document-note"
+              style="display:none;"></div>
           </div>
 
           <div class="tm-field">
@@ -504,6 +575,69 @@
     return button;
   }
 
+  function validateDocument(file, type) {
+    if (!file) return;
+
+    const allowed = type === "passport"
+      ? ["image/jpeg", "image/png", "image/webp"]
+      : ["application/pdf", "image/jpeg", "image/png"];
+
+    if (!allowed.includes(file.type)) {
+      throw new Error(
+        type === "passport"
+          ? "Passport photograph must be JPG, PNG or WEBP."
+          : "Identification document must be PDF, JPG or PNG."
+      );
+    }
+
+    if (file.size > MAX_DOCUMENT_SIZE) {
+      throw new Error("Each document must not exceed 10 MB.");
+    }
+  }
+
+  /* ---------- TENANT DOCUMENT UPLOAD ---------- */
+
+  async function uploadTenantDocument(file, tenantId, documentType) {
+    validateDocument(file, documentType);
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    const path =
+      `${activeOrganizationId}/${tenantId}/` +
+      `${documentType}_${Date.now()}_${safeName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(TENANT_DOCUMENT_BUCKET)
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (uploadError) throw uploadError;
+
+    return path;
+  }
+
+  async function viewTenantDocument(path, label) {
+    if (!path) {
+      alert(label + " has not been uploaded.");
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase.storage
+        .from(TENANT_DOCUMENT_BUCKET)
+        .createSignedUrl(path, 300);
+
+      if (error) throw error;
+
+      window.open(data.signedUrl, "_blank", "noopener");
+
+    } catch (error) {
+      alert("Unable to open " + label + ": " + error.message);
+    }
+  }
+
   /* ---------- MEMBERSHIPS ---------- */
 
   async function loadMemberships() {
@@ -577,7 +711,8 @@
       .select(`
         id, full_name, email, phone, address,
         emergency_contact_name, emergency_contact_phone,
-        notes, status, created_at
+        notes, status, created_at,
+        passport_photo_path, id_document_path
       `)
       .eq("organization_id", activeOrganizationId)
       .order("created_at", { ascending: false });
@@ -598,6 +733,23 @@
       const record = document.createElement("article");
       record.className = "tm-record";
 
+      const heading = document.createElement("div");
+      heading.className = "tm-tenant-heading";
+
+      const photo = document.createElement("img");
+      photo.className = "tm-tenant-photo";
+      photo.alt = "Tenant passport photograph";
+      photo.src =
+        "data:image/svg+xml;charset=UTF-8," +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">' +
+          '<rect width="100" height="100" fill="#edf2f8"/>' +
+          '<circle cx="50" cy="36" r="19" fill="#9aa9bc"/>' +
+          '<path d="M15 100c2-25 15-37 35-37s33 12 35 37" fill="#9aa9bc"/>' +
+          '</svg>'
+        );
+
+      const titleArea = document.createElement("div");
       const name = document.createElement("strong");
       name.textContent = tenant.full_name;
 
@@ -605,6 +757,21 @@
       details.textContent = [
         tenant.email, tenant.phone, tenant.address
       ].filter(Boolean).join(" • ") || "No contact details supplied.";
+
+      titleArea.append(name, details);
+      heading.append(photo, titleArea);
+
+      if (tenant.passport_photo_path) {
+        supabase.storage
+          .from(TENANT_DOCUMENT_BUCKET)
+          .createSignedUrl(tenant.passport_photo_path, 300)
+          .then(({ data: signed, error: signedError }) => {
+            if (!signedError && signed?.signedUrl) {
+              photo.src = signed.signedUrl;
+            }
+          })
+          .catch(error => console.error("Passport preview error:", error));
+      }
 
       const status = document.createElement("span");
       status.className = "tm-tag";
@@ -617,7 +784,29 @@
         startEditingTenant(tenant)
       ));
 
-      record.append(name, details, status, actions);
+      if (tenant.passport_photo_path) {
+        actions.appendChild(makeButton(
+          "View Passport Photo",
+          () => viewTenantDocument(
+            tenant.passport_photo_path,
+            "Passport photograph"
+          ),
+          "light"
+        ));
+      }
+
+      if (tenant.id_document_path) {
+        actions.appendChild(makeButton(
+          "View ID Document",
+          () => viewTenantDocument(
+            tenant.id_document_path,
+            "Identification document"
+          ),
+          "light"
+        ));
+      }
+
+      record.append(heading, status, actions);
       list.appendChild(record);
     });
 
@@ -657,8 +846,28 @@
     const wasEditing = Boolean(editingTenantId);
     const name = $("#tmFullName", module).value.trim();
 
+    const passportFile = $("#tmPassportPhoto", module).files?.[0] || null;
+    const idFile = $("#tmIdDocument", module).files?.[0] || null;
+
     if (!name || !activeOrganizationId) {
       feedback("#tmTenantFeedback", "Enter a name and select a company.", "error");
+      return;
+    }
+
+    if (!wasEditing && !passportFile) {
+      feedback(
+        "#tmTenantFeedback",
+        "Please upload the tenant's passport photograph before registration.",
+        "error"
+      );
+      return;
+    }
+
+    try {
+      validateDocument(passportFile, "passport");
+      validateDocument(idFile, "id");
+    } catch (error) {
+      feedback("#tmTenantFeedback", error.message, "error");
       return;
     }
 
@@ -676,11 +885,12 @@
       notes: $("#tmNotes", module).value.trim() || null
     };
 
-    try {
-      let result;
+    let savedTenantId = editingTenantId;
+    let tenantWasSaved = false;
 
+    try {
       if (wasEditing) {
-        result = await supabase
+        const { data, error } = await supabase
           .from("tenants")
           .update(record)
           .eq("id", editingTenantId)
@@ -688,37 +898,93 @@
           .select("id")
           .maybeSingle();
 
-        if (result.error) throw result.error;
-        if (!result.data) throw new Error("Tenant could not be updated.");
+        if (error) throw error;
+        if (!data) throw new Error("Tenant could not be updated.");
+
+        savedTenantId = data.id;
+        tenantWasSaved = true;
+
       } else {
         record.created_by = currentUser?.id || null;
 
-        result = await supabase
+        const { data, error } = await supabase
           .from("tenants")
           .insert(record)
           .select("id")
           .single();
 
-        if (result.error) throw result.error;
+        if (error) throw error;
+
+        savedTenantId = data.id;
+        tenantWasSaved = true;
+      }
+
+      const documentUpdates = {};
+
+      if (passportFile) {
+        documentUpdates.passport_photo_path =
+          await uploadTenantDocument(
+            passportFile,
+            savedTenantId,
+            "passport"
+          );
+      }
+
+      if (idFile) {
+        documentUpdates.id_document_path =
+          await uploadTenantDocument(
+            idFile,
+            savedTenantId,
+            "identification"
+          );
+      }
+
+      if (Object.keys(documentUpdates).length) {
+        const { error: documentUpdateError } = await supabase
+          .from("tenants")
+          .update(documentUpdates)
+          .eq("id", savedTenantId)
+          .eq("organization_id", activeOrganizationId);
+
+        if (documentUpdateError) throw documentUpdateError;
       }
 
       resetTenantForm();
 
       feedback(
         "#tmTenantFeedback",
-        wasEditing ? "Tenant details updated successfully." :
-          "Tenant registered successfully.",
+        wasEditing
+          ? "Tenant details and documents updated successfully."
+          : "Tenant registered successfully with the uploaded passport photograph.",
         "success"
       );
 
       await loadTenants();
 
     } catch (error) {
-      feedback("#tmTenantFeedback",
-        "Tenant could not be saved: " + error.message, "error");
+      console.error("Tenant save/document upload error:", error);
+
+      if (tenantWasSaved) {
+        feedback(
+          "#tmTenantFeedback",
+          "Tenant details were saved, but a document could not be uploaded or linked: " +
+          error.message +
+          ". Edit the tenant and try uploading the document again.",
+          "error"
+        );
+
+        await loadTenants();
+      } else {
+        feedback(
+          "#tmTenantFeedback",
+          "Tenant could not be saved: " + error.message,
+          "error"
+        );
+      }
+
     } finally {
       button.disabled = false;
-      button.textContent = "Register Tenant";
+      button.textContent = editingTenantId ? "Update Tenant" : "Register Tenant";
     }
   }
 
@@ -733,6 +999,22 @@
     $("#tmEmergencyPhone", module).value = tenant.emergency_contact_phone || "";
     $("#tmNotes", module).value = tenant.notes || "";
 
+    $("#tmPassportPhoto", module).value = "";
+    $("#tmIdDocument", module).value = "";
+
+    const documentNote = $("#tmExistingDocuments", module);
+    documentNote.style.display = "block";
+
+    documentNote.textContent =
+      "Existing documents: " +
+      (tenant.passport_photo_path
+        ? "Passport photograph uploaded. "
+        : "No passport photograph saved. ") +
+      (tenant.id_document_path
+        ? "Identification document uploaded. "
+        : "No identification document saved. ") +
+      "Leave a file field empty to retain its existing document. Select a new file only when replacing it.";
+
     $("#tmTenantFormTitle", module).textContent = "Edit Tenant";
     $("#tmSaveTenant", module).textContent = "Update Tenant";
     $("#tmCancelTenant", module).style.display = "inline-block";
@@ -745,6 +1027,10 @@
   function resetTenantForm() {
     $("#tmTenantForm", module).reset();
     editingTenantId = null;
+
+    const documentNote = $("#tmExistingDocuments", module);
+    documentNote.textContent = "";
+    documentNote.style.display = "none";
 
     $("#tmTenantFormTitle", module).textContent = "Register New Tenant";
     $("#tmSaveTenant", module).textContent = "Register Tenant";
