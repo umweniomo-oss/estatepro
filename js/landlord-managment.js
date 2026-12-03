@@ -32,9 +32,7 @@
   const styles = document.createElement("style");
 
   styles.textContent = `
-    .lm-panel {
-      margin-top: 18px;
-    }
+    .lm-panel { margin-top: 18px; }
 
     .lm-subsection {
       margin-top: 20px;
@@ -62,9 +60,7 @@
       gap: 7px;
     }
 
-    .lm-field.full {
-      grid-column: 1 / -1;
-    }
+    .lm-field.full { grid-column: 1 / -1; }
 
     .lm-field label {
       color: #46566d;
@@ -147,9 +143,7 @@
       border-bottom: 1px solid #e9edf3;
     }
 
-    .lm-landlord-card:last-child {
-      border-bottom: 0;
-    }
+    .lm-landlord-card:last-child { border-bottom: 0; }
 
     .lm-landlord-card strong {
       display: block;
@@ -174,13 +168,8 @@
       background: white;
     }
 
-    .lm-owner-item strong {
-      font-size: 12px;
-    }
-
-    .lm-owner-item small {
-      margin-top: 4px;
-    }
+    .lm-owner-item strong { font-size: 12px; }
+    .lm-owner-item small { margin-top: 4px; }
 
     .lm-empty {
       padding: 18px 8px;
@@ -202,17 +191,9 @@
     }
 
     @media(max-width:600px) {
-      .lm-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .lm-field.full {
-        grid-column: auto;
-      }
-
-      .lm-subsection {
-        padding: 14px;
-      }
+      .lm-grid { grid-template-columns: 1fr; }
+      .lm-field.full { grid-column: auto; }
+      .lm-subsection { padding: 14px; }
     }
   `;
 
@@ -767,11 +748,28 @@
     const button = $("#lmSaveLandlord");
     const feedback = $("#lmLandlordFeedback");
 
+    // Resolve the selected company and refresh membership data
+    // before checking permissions.
+    const companySelect = $("#caCompanySelect");
+
+    if (companySelect && companySelect.value) {
+      activeOrganizationId = companySelect.value;
+    }
+
+    if (!currentUser) {
+      const { data } = await supabase.auth.getSession();
+      currentUser = data.session?.user || null;
+    }
+
+    if (currentUser) {
+      await loadMemberships();
+    }
+
     if (!activeOrganizationId ||
         !getCompanyMembership(activeOrganizationId)) {
       showFeedback(
         feedback,
-        "You do not have permission to manage landlords in this company.",
+        "Your account does not have an active Company Admin or Estate Admin membership for the selected company. Please close and reopen Company Admin, then try again.",
         "error"
       );
       return;
@@ -1014,8 +1012,26 @@
 
     activeOrganizationId = select.value;
 
+    // Refresh memberships before checking access.
+    await loadMemberships();
+
     if (!getCompanyMembership(activeOrganizationId)) {
-      console.warn("No landlord-management permission for this company.");
+      console.warn(
+        "Landlord Management access check failed.",
+        {
+          activeOrganizationId,
+          currentUserId: currentUser?.id,
+          memberships
+        }
+      );
+
+      const list = $("#lmLandlordList");
+
+      if (list) {
+        list.textContent =
+          "Your account does not have an active Company Admin or Estate Admin membership for the selected company.";
+      }
+
       return;
     }
 
@@ -1023,13 +1039,16 @@
       await loadCompanyAssets();
       await loadLandlords();
       refreshAssetOptions();
+
     } catch (error) {
       console.error("Landlord workspace loading failed:", error);
 
       const list = $("#lmLandlordList");
 
       if (list) {
-        list.textContent = "Unable to load landlord information.";
+        list.textContent =
+          "Unable to load landlord information: " +
+          (error.message || "Please try again.");
       }
     }
   }
@@ -1066,16 +1085,35 @@
 
     window.addEventListener(
       "estatepro:company-workspace-open",
-      async () => {
-        if (!mountWorkspace()) {
-          setTimeout(() => {
-            mountWorkspace();
-            refreshWorkspace();
-          }, 300);
-          return;
-        }
+      () => {
+        // Company Admin dispatches this event before its company
+        // list has finished loading. Wait for the selector to be ready.
+        mountWorkspace();
 
-        await refreshWorkspace();
+        let attempts = 0;
+
+        const waitForCompany = async () => {
+          mountWorkspace();
+
+          const select = $("#caCompanySelect");
+
+          if (select && select.value) {
+            await refreshWorkspace();
+            return;
+          }
+
+          attempts++;
+
+          if (attempts < 24) {
+            setTimeout(waitForCompany, 250);
+          } else {
+            console.warn(
+              "Landlord Management: company selector did not become ready."
+            );
+          }
+        };
+
+        waitForCompany();
       }
     );
 
@@ -1087,6 +1125,8 @@
       });
     }
   }
+
+  /* ---------- LOAD MEMBERSHIPS ---------- */
 
   async function loadMemberships() {
     if (!currentUser) return;
