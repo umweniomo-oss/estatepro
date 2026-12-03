@@ -2,7 +2,8 @@
 /* =====================================================
    ESTATEPRO — TENANT MANAGEMENT
    TENANT REGISTRATION + TENANCY MANAGEMENT
-   AGREEMENT GENERATION + SIGNATURE REVIEW
+   EDITABLE AGREEMENT + VERSION HISTORY
+   SIGNATURE UPLOAD + MANAGEMENT REVIEW
    ===================================================== */
 
 (() => {
@@ -152,6 +153,7 @@
     .tm-tag {
       display:inline-block;
       margin-top:8px;
+      margin-right:5px;
       padding:5px 9px;
       border-radius:20px;
       background:#edf2f8;
@@ -199,10 +201,86 @@
       border-color:#f0cccc;
     }
 
+    #tmAgreementEditor {
+      position:fixed;
+      inset:0;
+      z-index:100000;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:12px;
+      background:rgba(8,18,35,.82);
+    }
+
+    .tm-editor-panel {
+      box-sizing:border-box;
+      width:min(950px,100%);
+      max-height:95vh;
+      overflow:auto;
+      padding:20px;
+      border-radius:14px;
+      background:#fff;
+      box-shadow:0 20px 60px rgba(0,0,0,.3);
+    }
+
+    .tm-editor-panel h2 {
+      margin:0 0 7px;
+      color:#142541;
+    }
+
+    .tm-editor-note {
+      color:#64748b;
+      font-size:12px;
+      line-height:1.6;
+    }
+
+    #tmAgreementDraftText {
+      box-sizing:border-box;
+      width:100%;
+      min-height:55vh;
+      padding:15px;
+      border:1px solid #dce2eb;
+      border-radius:9px;
+      color:#172942;
+      font:13px/1.7 Arial,sans-serif;
+      resize:vertical;
+    }
+
+    .tm-editor-actions {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      margin-top:12px;
+    }
+
+    .tm-editor-feedback {
+      min-height:20px;
+      margin-top:10px;
+      font-size:12px;
+      line-height:1.5;
+    }
+
+    .tm-editor-btn {
+      padding:11px 15px;
+      border:0;
+      border-radius:8px;
+      background:#142541;
+      color:#f0d58e;
+      font-weight:800;
+      cursor:pointer;
+    }
+
+    .tm-editor-btn.light {
+      background:#edf1f6;
+      color:#142541;
+    }
+
     @media(max-width:600px) {
       .tm-grid { grid-template-columns:1fr; }
       .tm-field.full { grid-column:auto; }
       .tm-panel { padding:15px; }
+      .tm-editor-panel { padding:14px; }
+      #tmAgreementDraftText { min-height:50vh; }
     }
   `;
 
@@ -552,7 +630,9 @@
 
     select.innerHTML = '<option value="">Select a tenant</option>';
 
-    tenants.filter(t => t.status === "active").forEach(tenant => {
+    tenants.filter(t =>
+      !t.status || t.status === "active"
+    ).forEach(tenant => {
       const option = document.createElement("option");
       option.value = tenant.id;
       option.textContent = tenant.full_name;
@@ -575,7 +655,6 @@
 
     const button = $("#tmSaveTenant", module);
     const wasEditing = Boolean(editingTenantId);
-
     const name = $("#tmFullName", module).value.trim();
 
     if (!name || !activeOrganizationId) {
@@ -808,7 +887,7 @@
       $("#tmDueDay", module).value = "1";
 
       feedback("#tmTenancyFeedback",
-        "Tenancy saved. Generate its agreement from the Tenancy Directory.",
+        "Tenancy saved. Prepare its agreement from the Tenancy Directory.",
         "success");
 
       await loadTenants();
@@ -823,146 +902,305 @@
     }
   }
 
-  /* ---------- AGREEMENT GENERATION ---------- */
+  /* ---------- DEFAULT AGREEMENT TEXT ---------- */
 
-  async function generateAgreement(tenancy, tenant, unit) {
+  function defaultAgreementText(tenancy, tenant, unit) {
+    return [
+      "ESTATEPRO — TENANCY AGREEMENT",
+      "Agreement Reference: " + (
+        tenancy.agreement_reference ||
+        ("EST-" + String(tenancy.id).slice(0, 8).toUpperCase())
+      ),
+      "",
+      "DRAFT — This document must be reviewed and customised by management before signing. It is not a substitute for legal review.",
+      "",
+      "1. PARTIES",
+      "Landlord / Lessor: __________________________________________",
+      "Management Company: _______________________________________",
+      "Tenant: " + (tenant.full_name || ""),
+      "Tenant Email: " + (tenant.email || "Not supplied"),
+      "Tenant Phone: " + (tenant.phone || "Not supplied"),
+      "",
+      "2. PROPERTY",
+      "Estate: " + (unit.estateName || ""),
+      "Property: " + (unit.propertyName || ""),
+      "Unit: " + (unit.unit_code || ""),
+      "Property Address: " + (unit.propertyAddress || "To be completed"),
+      "",
+      "3. TENANCY PERIOD",
+      "Commencement Date: " + (tenancy.start_date || ""),
+      "Expiry Date: " + (tenancy.end_date || "Not specified"),
+      "",
+      "4. RENT AND FINANCIAL TERMS",
+      "Rent: " + money(tenancy.monthly_rent),
+      "Security Deposit: " + money(tenancy.security_deposit),
+      "Billing Frequency: " + (tenancy.billing_frequency || "monthly"),
+      "Rent Due Day: " + (tenancy.rent_due_day || "1"),
+      "Service Charge / Other Fees: _______________________________",
+      "Payment Instructions: _____________________________________",
+      "",
+      "5. LANDLORD OBLIGATIONS",
+      "The landlord shall fulfil the responsibilities imposed by applicable law and the terms agreed by the parties, including applicable maintenance obligations.",
+      "",
+      "6. TENANT OBLIGATIONS",
+      "The tenant shall pay rent and agreed charges when due, keep the premises reasonably clean, avoid damage beyond fair wear and tear, comply with lawful estate rules and promptly report maintenance concerns.",
+      "",
+      "7. USE AND OCCUPATION",
+      "Permitted use: ______________________________________________",
+      "Authorised occupants: _______________________________________",
+      "Alterations require prior written consent where required by law or this agreement.",
+      "",
+      "8. REPAIRS AND UTILITIES",
+      "Repair responsibilities: _____________________________________",
+      "Utility responsibilities: ____________________________________",
+      "Access and inspection arrangements: ________________________",
+      "",
+      "9. TERMINATION AND RENEWAL",
+      "Notice, renewal, termination and handover terms must comply with applicable law and the parties' agreed terms:",
+      "____________________________________________________________",
+      "",
+      "10. SPECIAL CONDITIONS",
+      "____________________________________________________________",
+      "____________________________________________________________",
+      "____________________________________________________________",
+      "",
+      "11. GOVERNING LAW",
+      "This agreement shall be interpreted in accordance with the applicable laws governing the location of the property.",
+      "",
+      "12. SIGNATURES",
+      "LANDLORD / AUTHORISED REPRESENTATIVE",
+      "Name: _____________________ Signature: _____________________",
+      "Date: _____________________",
+      "",
+      "TENANT",
+      "Name: " + (tenant.full_name || "") + " Signature: _____________________",
+      "Date: _____________________",
+      "",
+      "WITNESS (IF REQUIRED)",
+      "Name: _____________________ Signature: _____________________",
+      "Date: _____________________"
+    ].join("\n");
+  }
+
+  /* ---------- EDITABLE AGREEMENT EDITOR ---------- */
+
+  function openAgreementEditor(tenancy, tenant, unit) {
     if (!tenant || !unit) {
       alert("Tenant or unit details could not be loaded.");
       return;
     }
 
+    document.getElementById("tmAgreementEditor")?.remove();
+
     const reference = tenancy.agreement_reference ||
       ("EST-" + String(tenancy.id).slice(0, 8).toUpperCase());
 
-    const printWindow = window.open("", "_blank");
+    const overlay = document.createElement("div");
+    overlay.id = "tmAgreementEditor";
 
-    if (!printWindow) {
-      alert("Allow pop-ups for EstatePro to generate the agreement.");
-      return;
+    const panel = document.createElement("div");
+    panel.className = "tm-editor-panel";
+
+    const heading = document.createElement("h2");
+    heading.textContent = "Tenancy Agreement Editor";
+
+    const note = document.createElement("p");
+    note.className = "tm-editor-note";
+    note.textContent =
+      "Edit the agreement below before printing. Save your draft to preserve your changes and create a version-history entry. This does not change the tenancy's current status.";
+
+    const ref = document.createElement("p");
+    ref.style.cssText = "font-weight:800;color:#a78339;font-size:12px;";
+    ref.textContent = "Agreement Reference: " + reference;
+
+    const editor = document.createElement("textarea");
+    editor.id = "tmAgreementDraftText";
+    editor.value = tenancy.agreement_draft_text ||
+      defaultAgreementText(tenancy, tenant, unit);
+
+    const message = document.createElement("div");
+    message.className = "tm-editor-feedback";
+
+    const actions = document.createElement("div");
+    actions.className = "tm-editor-actions";
+
+    function addEditorButton(label, handler, light = false) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "tm-editor-btn" + (light ? " light" : "");
+      button.textContent = label;
+      button.addEventListener("click", handler);
+      actions.appendChild(button);
+      return button;
     }
 
-    const agreementHTML = `
-      <!doctype html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <title>Tenancy Agreement - ${escapeHTML(reference)}</title>
-        <style>
-          body {
-            font-family:Arial,sans-serif;
-            color:#172942;
-            max-width:850px;
-            margin:35px auto;
-            padding:25px;
-            line-height:1.65;
-          }
-          h1,h2 { color:#142541; }
-          h1 { text-align:center; }
-          .brand { text-align:center;color:#a78339;font-weight:bold; }
-          .reference { text-align:center;margin-bottom:35px; }
-          .details { border-collapse:collapse;width:100%;margin:20px 0; }
-          .details td { border:1px solid #ddd;padding:10px; }
-          .signatures { display:grid;grid-template-columns:1fr 1fr;
-            gap:50px;margin-top:70px; }
-          .signature { border-top:1px solid #333;padding-top:8px; }
-          @media print {
-            body { margin:10mm auto;padding:0; }
-            .no-print { display:none; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="brand">ESTATEPRO</div>
-        <h1>RESIDENTIAL / PROPERTY TENANCY AGREEMENT</h1>
-        <div class="reference">Agreement Reference: ${escapeHTML(reference)}</div>
+    async function saveDraft() {
+      const text = editor.value.trim();
 
-        <p>This agreement records the proposed tenancy between the parties
-        identified below, subject to review, execution and applicable law.</p>
+      if (text.length < 100) {
+        message.style.color = "#a32f2f";
+        message.textContent = "Please complete the agreement before saving.";
+        return false;
+      }
 
-        <h2>1. Parties and Property</h2>
-        <table class="details">
-          <tr><td>Tenant</td><td>${escapeHTML(tenant.full_name)}</td></tr>
-          <tr><td>Tenant Email</td><td>${escapeHTML(tenant.email || "Not supplied")}</td></tr>
-          <tr><td>Tenant Phone</td><td>${escapeHTML(tenant.phone || "Not supplied")}</td></tr>
-          <tr><td>Unit</td><td>${escapeHTML(unit.unit_code || "")}</td></tr>
-          <tr><td>Property</td><td>${escapeHTML(unit.propertyName || "")}</td></tr>
-          <tr><td>Estate</td><td>${escapeHTML(unit.estateName || "")}</td></tr>
-        </table>
+      const saveButton = [...actions.children].find(
+        button => button.textContent === "Save Draft"
+      );
 
-        <h2>2. Financial Terms</h2>
-        <table class="details">
-          <tr><td>Monthly Rent</td><td>${money(tenancy.monthly_rent)}</td></tr>
-          <tr><td>Security Deposit</td><td>${money(tenancy.security_deposit)}</td></tr>
-          <tr><td>Billing Frequency</td><td>${escapeHTML(tenancy.billing_frequency)}</td></tr>
-          <tr><td>Rent Due Day</td><td>${escapeHTML(tenancy.rent_due_day)}</td></tr>
-        </table>
+      if (saveButton) {
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving...";
+      }
 
-        <h2>3. Tenancy Period</h2>
-        <p>Commencement date: <strong>${escapeHTML(tenancy.start_date)}</strong></p>
-        <p>End date: <strong>${escapeHTML(tenancy.end_date || "Not specified")}</strong></p>
+      try {
+        const { data: versions, error: historyError } = await supabase
+          .from("tenancy_agreement_versions")
+          .select("version_number")
+          .eq("tenancy_id", tenancy.id)
+          .order("version_number", { ascending: false })
+          .limit(1);
 
-        <h2>4. Terms and Conditions</h2>
-        <p>The tenant agrees to pay rent and other agreed charges when due,
-        use the premises responsibly, comply with estate rules and report
-        maintenance issues promptly.</p>
-        <p>The landlord or authorised management shall maintain the premises
-        in accordance with applicable obligations and the agreed terms.</p>
-        <p>Any additional conditions must be reviewed and inserted by the
-        management company before this document is treated as the final agreement.</p>
+        if (historyError) throw historyError;
 
-        <h2>5. Signatures</h2>
-        <p>By signing, the parties confirm that they have read and accepted
-        the final terms of this agreement.</p>
+        const nextVersion =
+          Number(versions?.[0]?.version_number || 0) + 1;
 
-        <div class="signatures">
-          <div class="signature">
-            Tenant Signature<br><br>
-            Name: ${escapeHTML(tenant.full_name)}<br><br>
-            Date: ____________________
-          </div>
-          <div class="signature">
-            Landlord / Authorised Representative<br><br>
-            Name: ____________________<br><br>
-            Date: ____________________
-          </div>
-        </div>
+        const { error: updateError } = await supabase
+          .from("tenancies")
+          .update({
+            agreement_reference: reference,
+            agreement_draft_text: text,
+            agreement_draft_updated_at: new Date().toISOString(),
+            agreement_draft_updated_by: currentUser.id,
+            agreement_status: "awaiting_signature",
+            agreement_rejection_reason: null
+          })
+          .eq("id", tenancy.id)
+          .eq("organization_id", activeOrganizationId);
 
-        <p class="no-print" style="margin-top:40px">
-          Select Print and choose Save as PDF to create the agreement.
-        </p>
+        if (updateError) throw updateError;
 
-        <script>
-          window.onload = function() {
-            setTimeout(function(){ window.print(); }, 500);
-          };
-        <\/script>
-      </body>
-      </html>
-    `;
+        const { error: versionError } = await supabase
+          .from("tenancy_agreement_versions")
+          .insert({
+            tenancy_id: tenancy.id,
+            organization_id: activeOrganizationId,
+            version_number: nextVersion,
+            agreement_text: text,
+            created_by: currentUser.id
+          });
 
-    printWindow.document.open();
-    printWindow.document.write(agreementHTML);
-    printWindow.document.close();
+        if (versionError) throw versionError;
 
-    try {
-      const { error } = await supabase
-        .from("tenancies")
-        .update({
-          agreement_reference: reference,
-          agreement_status: "awaiting_signature",
-          agreement_rejection_reason: null
-        })
-        .eq("id", tenancy.id)
-        .eq("organization_id", activeOrganizationId);
+        tenancy.agreement_reference = reference;
+        tenancy.agreement_draft_text = text;
+        tenancy.agreement_status = "awaiting_signature";
 
-      if (error) throw error;
+        message.style.color = "#287444";
+        message.textContent =
+          "Draft saved successfully. Version " + nextVersion + ".";
 
-      await loadTenancies();
+        await loadTenancies();
+        return true;
 
-    } catch (error) {
-      console.error("Agreement status update failed:", error);
-      alert("The agreement opened, but its status could not be updated: " + error.message);
+      } catch (error) {
+        message.style.color = "#a32f2f";
+        message.textContent = "Unable to save draft: " + error.message;
+        return false;
+
+      } finally {
+        if (saveButton) {
+          saveButton.disabled = false;
+          saveButton.textContent = "Save Draft";
+        }
+      }
     }
+
+    function printDraft() {
+      const printWindow = window.open("", "_blank");
+
+      if (!printWindow) {
+        alert("Allow pop-ups for EstatePro to preview or print the agreement.");
+        return;
+      }
+
+      printWindow.document.open();
+      printWindow.document.write(`
+        <!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <title>${escapeHTML(reference)}</title>
+          <style>
+            body {
+              font-family:Arial,sans-serif;
+              color:#172942;
+              max-width:850px;
+              margin:25px auto;
+              padding:20px;
+              line-height:1.65;
+            }
+            pre {
+              white-space:pre-wrap;
+              overflow-wrap:anywhere;
+              font:14px/1.65 Arial,sans-serif;
+            }
+            @media print {
+              body { margin:10mm auto;padding:0; }
+            }
+          </style>
+        </head>
+        <body>
+          <pre>${escapeHTML(editor.value)}</pre>
+          <script>
+            window.onload = function() {
+              setTimeout(function(){ window.print(); }, 400);
+            };
+          <\/script>
+        </body>
+        </html>
+      `);
+      printWindow.document.close();
+    }
+
+    addEditorButton("Save Draft", saveDraft);
+
+    addEditorButton("Preview / Print", async () => {
+      if (await saveDraft()) printDraft();
+    });
+
+    addEditorButton("Version History", async () => {
+      const { data, error } = await supabase
+        .from("tenancy_agreement_versions")
+        .select("version_number, created_at")
+        .eq("tenancy_id", tenancy.id)
+        .order("version_number", { ascending: false })
+        .limit(20);
+
+      if (error) {
+        message.style.color = "#a32f2f";
+        message.textContent = "Unable to load history: " + error.message;
+        return;
+      }
+
+      const history = (data || []).map(item =>
+        "Version " + item.version_number + " — " +
+        new Date(item.created_at).toLocaleString()
+      ).join("\n");
+
+      alert(history || "No saved agreement versions yet.");
+    }, true);
+
+    addEditorButton("Close", () => overlay.remove(), true);
+
+    panel.append(heading, note, ref, editor, message, actions);
+    overlay.appendChild(panel);
+
+    overlay.addEventListener("click", event => {
+      if (event.target === overlay) overlay.remove();
+    });
+
+    document.body.appendChild(overlay);
   }
 
   /* ---------- SIGNED AGREEMENT UPLOAD ---------- */
@@ -1073,7 +1311,12 @@
 
       if (error) throw error;
 
-      alert("Agreement approved. The tenancy can now be activated.");
+      alert(
+        tenancy.status === "active"
+          ? "Agreement approved. The existing tenancy remains Active."
+          : "Agreement approved. The tenancy can now be activated."
+      );
+
       await loadTenancies();
 
     } catch (error) {
@@ -1153,9 +1396,9 @@
         id, tenant_id, unit_id, start_date, end_date,
         monthly_rent, security_deposit, billing_frequency,
         rent_due_day, status, agreement_reference,
-        agreement_status, signed_agreement_url,
-        agreement_submitted_at, agreement_rejection_reason,
-        created_at
+        agreement_status, agreement_draft_text,
+        signed_agreement_url, agreement_submitted_at,
+        agreement_rejection_reason, created_at
       `)
       .eq("organization_id", activeOrganizationId)
       .order("created_at", { ascending: false });
@@ -1176,13 +1419,74 @@
     const tenantMap = new Map(tenants.map(t => [t.id, t]));
     const unitIds = [...new Set(data.map(t => t.unit_id))];
 
-    const { data: unitRows } = await supabase
-      .from("property_units")
-      .select("id, unit_code, property_id")
-      .in("id", unitIds);
+    const { data: unitRows, error: unitError } = unitIds.length
+      ? await supabase
+          .from("property_units")
+          .select("id, unit_code, property_id")
+          .in("id", unitIds)
+      : { data: [], error: null };
+
+    if (unitError) {
+      list.textContent = "Unable to load unit details: " + unitError.message;
+      return;
+    }
+
+    const propertyIds = [...new Set((unitRows || []).map(u => u.property_id))];
+
+    const { data: propertyRows, error: propertyError } = propertyIds.length
+      ? await supabase
+          .from("properties")
+          .select("id, property_name, estate_id")
+          .in("id", propertyIds)
+      : { data: [], error: null };
+
+    if (propertyError) {
+      list.textContent = "Unable to load property details: " + propertyError.message;
+      return;
+    }
+
+    const estateIds = [...new Set((propertyRows || []).map(p => p.estate_id))];
+
+    const { data: estateRows, error: estateError } = estateIds.length
+      ? await supabase
+          .from("estates")
+          .select("id, name, address_line1, address_line2, city, state, country")
+          .in("id", estateIds)
+      : { data: [], error: null };
+
+    if (estateError) {
+      list.textContent = "Unable to load estate details: " + estateError.message;
+      return;
+    }
+
+    const propertyMap = new Map(
+      (propertyRows || []).map(p => [p.id, p])
+    );
+
+    const estateMap = new Map(
+      (estateRows || []).map(e => [e.id, e])
+    );
 
     const unitMap = new Map(
-      (unitRows || []).map(u => [u.id, u])
+      (unitRows || []).map(u => {
+        const property = propertyMap.get(u.property_id);
+        const estate = property ? estateMap.get(property.estate_id) : null;
+
+        return [u.id, {
+          ...u,
+          propertyName: property?.property_name || "Property",
+          estateName: estate?.name || "Estate",
+          propertyAddress: estate
+            ? [
+                estate.address_line1,
+                estate.address_line2,
+                estate.city,
+                estate.state,
+                estate.country
+              ].filter(Boolean).join(", ")
+            : ""
+        }];
+      })
     );
 
     data.forEach(tenancy => {
@@ -1198,6 +1502,8 @@
       const details = document.createElement("small");
       details.textContent = [
         "Unit: " + (unit?.unit_code || "Unit"),
+        "Property: " + (unit?.propertyName || "Property"),
+        "Estate: " + (unit?.estateName || "Estate"),
         "Rent: " + money(tenancy.monthly_rent),
         "Deposit: " + money(tenancy.security_deposit),
         "Start: " + tenancy.start_date,
@@ -1233,22 +1539,14 @@
       const actions = document.createElement("div");
       actions.className = "tm-record-actions";
 
-      if (tenancy.status !== "active" &&
-          tenancy.status !== "ended" &&
-          tenancy.status !== "terminated" &&
-          tenancy.status !== "cancelled") {
+      /* Existing Active tenancies can also receive agreements.
+         Ended, terminated and cancelled tenancies are excluded. */
+
+      if (!["ended", "terminated", "cancelled"].includes(tenancy.status)) {
 
         actions.appendChild(makeButton(
-          "Generate Agreement",
-          () => generateAgreement(
-            tenancy,
-            tenant,
-            unit ? {
-              ...unit,
-              propertyName: "Property",
-              estateName: "Estate"
-            } : null
-          )
+          "Edit / Prepare Agreement",
+          () => openAgreementEditor(tenancy, tenant, unit)
         ));
 
         actions.appendChild(makeButton(
