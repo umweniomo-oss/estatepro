@@ -3,6 +3,7 @@
    ESTATEPRO — COMPANY ADMIN WORKSPACE
    ESTATE CREATION + ESTATE EDITING
    PROPERTY MANAGEMENT WORKSPACE EVENT ENABLED
+   WORKSPACE PERSISTENCE FIX
    ===================================================== */
 
 (() => {
@@ -537,7 +538,6 @@
   function openWorkspace() {
     overlay.classList.add("open");
 
-    // Notify Property Management that the workspace is open.
     window.dispatchEvent(
       new Event("estatepro:company-workspace-open")
     );
@@ -573,13 +573,17 @@
 
     if (button) button.remove();
 
-    closeWorkspace();
+    // Do not close the workspace here.
+    // Authentication refreshes can call this function.
+    // Closing here would interrupt file selection and form editing.
   }
 
   /* ---------- CHECK COMPANY ADMIN ---------- */
 
   async function checkCompanyAdmin(user) {
     currentUser = user;
+
+    // Remove the button if necessary, but preserve the workspace.
     hideAdminButton();
 
     memberships = [];
@@ -1168,6 +1172,9 @@
         activeOrganizationId = null;
         resetEstateForm();
         hideAdminButton();
+
+        // Close the workspace only on an actual sign-out.
+        closeWorkspace();
         return;
       }
 
