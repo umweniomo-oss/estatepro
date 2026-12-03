@@ -619,6 +619,28 @@
   }
 
   async function viewTenantDocument(path, label) {
+     async function downloadTenantDocument(path, label) {
+  if (!path) {
+    alert(label + " has not been uploaded.");
+    return;
+  }
+
+  try {
+    const { data, error } = await supabase.storage
+      .from(TENANT_DOCUMENT_BUCKET)
+      .createSignedUrl(path, 300, {
+        download: true
+      });
+
+    if (error) throw error;
+
+    window.location.href = data.signedUrl;
+
+  } catch (error) {
+    console.error("Tenant document download failed:", error);
+    alert("Unable to download " + label + ": " + error.message);
+  }
+     }
     if (!path) {
       alert(label + " has not been uploaded.");
       return;
