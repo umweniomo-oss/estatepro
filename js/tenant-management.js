@@ -619,28 +619,6 @@
   }
 
   async function viewTenantDocument(path, label) {
-     async function downloadTenantDocument(path, label) {
-  if (!path) {
-    alert(label + " has not been uploaded.");
-    return;
-  }
-
-  try {
-    const { data, error } = await supabase.storage
-      .from(TENANT_DOCUMENT_BUCKET)
-      .createSignedUrl(path, 300, {
-        download: true
-      });
-
-    if (error) throw error;
-
-    window.location.href = data.signedUrl;
-
-  } catch (error) {
-    console.error("Tenant document download failed:", error);
-    alert("Unable to download " + label + ": " + error.message);
-  }
-     }
     if (!path) {
       alert(label + " has not been uploaded.");
       return;
@@ -807,44 +785,14 @@
       ));
 
       if (tenant.passport_photo_path) {
-  actions.appendChild(makeButton(
-    "View Passport Photo",
-    () => viewTenantDocument(
-      tenant.passport_photo_path,
-      "Passport photograph"
-    ),
-    "light"
-  ));
-
-  actions.appendChild(makeButton(
-    "Download Passport",
-    () => downloadTenantDocument(
-      tenant.passport_photo_path,
-      "Passport photograph"
-    ),
-    "light"
-  ));
-}
-
-if (tenant.id_document_path) {
-  actions.appendChild(makeButton(
-    "View ID Document",
-    () => viewTenantDocument(
-      tenant.id_document_path,
-      "Identification document"
-    ),
-    "light"
-  ));
-
-  actions.appendChild(makeButton(
-    "Download ID",
-    () => downloadTenantDocument(
-      tenant.id_document_path,
-      "Identification document"
-    ),
-    "light"
-  ));
-}
+        actions.appendChild(makeButton(
+          "View Passport Photo",
+          () => viewTenantDocument(
+            tenant.passport_photo_path,
+            "Passport photograph"
+          ),
+          "light"
+        ));
       }
 
       if (tenant.id_document_path) {
