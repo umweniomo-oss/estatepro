@@ -1,3 +1,4 @@
+
 /* =====================================================
    ESTATEPRO — PAYMENTS & RENT MANAGEMENT
    RENT CHARGES + PAYMENT RECORDING + RECEIPTS
@@ -695,7 +696,10 @@
                 </form>
 
                 <p class="pm-note">
-                  Charges are created manually. Tenants are not billed automatically.
+                  Rent charges are generated automatically each day for active
+                  tenancies using the billing frequency saved in the tenancy.
+                  Final incomplete periods are prorated. Service charges,
+                  utilities and other non-rent charges can still be created manually.
                 </p>
               </section>
             ` : ""}
