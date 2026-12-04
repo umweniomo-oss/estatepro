@@ -687,6 +687,12 @@
     const pageName = nav.dataset.page || nav.dataset.goto;
     const page = $("#pageContent");
 
+    // Close the mobile sidebar after selecting any destination.
+    // Keep it open only when the More button is being used to toggle it.
+    if (pageName !== "more") {
+      $("#sidebar")?.classList.remove("open");
+    }
+
     if (pageName === "reports") {
       event.preventDefault();
       event.stopImmediatePropagation();
