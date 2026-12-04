@@ -1,4 +1,3 @@
-
 /* =====================================================
    ESTATEPRO — TENANT MANAGEMENT
    TENANT REGISTRATION + TENANCY MANAGEMENT
@@ -398,7 +397,7 @@
           </div>
 
           <div class="tm-field">
-            <label>Emergency Contact Phone</label>
+                      <label>Emergency Contact Phone</label>
             <input id="tmEmergencyPhone" type="tel">
           </div>
 
@@ -638,6 +637,29 @@
     }
   }
 
+  async function downloadTenantDocument(path, label) {
+    if (!path) {
+      alert(label + " has not been uploaded.");
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase.storage
+        .from(TENANT_DOCUMENT_BUCKET)
+        .createSignedUrl(path, 300, {
+          download: true
+        });
+
+      if (error) throw error;
+
+      window.location.href = data.signedUrl;
+
+    } catch (error) {
+      console.error("Tenant document download failed:", error);
+      alert("Unable to download " + label + ": " + error.message);
+    }
+  }
+
   /* ---------- MEMBERSHIPS ---------- */
 
   async function loadMemberships() {
@@ -775,7 +797,7 @@
 
       const status = document.createElement("span");
       status.className = "tm-tag";
-      status.textContent = tenant.status || "Active";
+             status.textContent = tenant.status || "Active";
 
       const actions = document.createElement("div");
       actions.className = "tm-record-actions";
@@ -793,12 +815,30 @@
           ),
           "light"
         ));
+
+        actions.appendChild(makeButton(
+          "Download Passport",
+          () => downloadTenantDocument(
+            tenant.passport_photo_path,
+            "Passport photograph"
+          ),
+          "light"
+        ));
       }
 
       if (tenant.id_document_path) {
         actions.appendChild(makeButton(
           "View ID Document",
           () => viewTenantDocument(
+            tenant.id_document_path,
+            "Identification document"
+          ),
+          "light"
+        ));
+
+        actions.appendChild(makeButton(
+          "Download ID",
+          () => downloadTenantDocument(
             tenant.id_document_path,
             "Identification document"
           ),
@@ -1157,7 +1197,7 @@
         currency_code: "NGN",
         security_deposit: deposit,
         billing_frequency: $("#tmBilling", module).value,
-        rent_due_day: dueDay,
+                 rent_due_day: dueDay,
         status,
         agreement_reference:
           $("#tmAgreementReference", module).value.trim() || null,
@@ -1557,8 +1597,7 @@
   }
 
   /* ---------- VIEW SIGNED AGREEMENT ---------- */
-
-  async function viewSignedAgreement(tenancy) {
+   async function viewSignedAgreement(tenancy) {
     if (!tenancy.signed_agreement_url) return;
 
     const { data, error } = await supabase.storage
