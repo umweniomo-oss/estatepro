@@ -806,10 +806,14 @@ function navigate(page) {
     return;
   }
 
-  // Maintenance is not yet connected.
-  if (page === "maintenance") {
-    showToast("Maintenance Management is not connected yet.");
+  // Open the dedicated Maintenance Management workspace.
+if (page === "maintenance") {
+  if (typeof window.estateProOpenMaintenance === "function") {
+    window.estateProOpenMaintenance();
+  } else {
+    showToast("Maintenance Management is still loading. Please try again.");
   }
+  return;
 }
 
 $$("[data-page]").forEach((button) => {
