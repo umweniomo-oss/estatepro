@@ -1,19 +1,20 @@
 
 /* =====================================================
    ESTATEPRO — MAINTENANCE MANAGEMENT
-   PART 1: REQUEST REGISTRATION + REQUEST TRACKING
+   PART 2: ASSIGNMENT, PRIORITY & STATUS TRACKING
    ===================================================== */
 
 (() => {
   "use strict";
 
   const db = window.supabaseClient;
+
   if (!db) {
     console.error("Maintenance: Supabase client unavailable.");
     return;
   }
 
-  const $ = (s, root = document) => root.querySelector(s);
+  const $ = (selector, root = document) => root.querySelector(selector);
 
   let currentUser = null;
   let organizations = [];
@@ -23,6 +24,18 @@
   let units = [];
   let requests = [];
   let isSuperAdmin = false;
+
+  const statuses = [
+    "Pending",
+    "Assigned",
+    "In Progress",
+    "Completed",
+    "Cancelled"
+  ];
+
+  const priorities = ["Low", "Medium", "High", "Emergency"];
+
+  /* ---------- STYLES ---------- */
 
   const styles = document.createElement("style");
 
@@ -39,7 +52,6 @@
     }
 
     #maintenanceWorkspace.open {display:block;}
-
     #maintenanceWorkspace * {box-sizing:border-box;}
 
     .mw-header {
@@ -164,6 +176,7 @@
       display:flex;
       flex-direction:column;
       gap:7px;
+      min-width:0;
     }
 
     .mw-field.full {grid-column:1/-1;}
@@ -178,6 +191,7 @@
     .mw-field select,
     .mw-field textarea {
       width:100%;
+      min-width:0;
       padding:12px;
       border:1px solid #dce2eb;
       border-radius:8px;
@@ -209,7 +223,26 @@
       cursor:pointer;
     }
 
-    .mw-primary:disabled {opacity:.6;cursor:wait;}
+    .mw-primary:disabled {
+      opacity:.6;
+      cursor:wait;
+    }
+
+    .mw-secondary {
+      padding:10px 15px;
+      border:0;
+      border-radius:8px;
+      background:#142541;
+      color:#f0d58e;
+      font-size:12px;
+      font-weight:800;
+      cursor:pointer;
+    }
+
+    .mw-secondary:disabled {
+      opacity:.6;
+      cursor:wait;
+    }
 
     .mw-feedback {
       display:none;
@@ -252,7 +285,7 @@
     }
 
     .mw-request {
-      padding:17px 0;
+      padding:19px 0;
       border-bottom:1px solid #edf0f5;
     }
 
@@ -302,17 +335,42 @@
       color:#b43b2b;
     }
 
-    .mw-priority-low {background:#edf7f0;color:#287444;}
+    .mw-priority-low {
+      background:#edf7f0;
+      color:#287444;
+    }
 
-    .mw-status-control {
-      min-width:145px;
-      padding:9px;
+    .mw-edit-grid {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:12px;
+      margin-top:17px;
+      padding:15px;
+      border:1px solid #edf0f5;
+      border-radius:10px;
+      background:#fafbfd;
+    }
+
+    .mw-edit-grid .mw-field label {
+      font-size:11px;
+    }
+
+    .mw-edit-grid input,
+    .mw-edit-grid select {
+      padding:10px;
       border:1px solid #dce2eb;
-      border-radius:8px;
+      border-radius:7px;
       background:white;
       color:#172942;
       font:inherit;
       font-size:12px;
+      width:100%;
+    }
+
+    .mw-save-row {
+      display:flex;
+      justify-content:flex-end;
+      margin-top:12px;
     }
 
     .mw-empty {
@@ -329,7 +387,8 @@
 
     @media(max-width:700px) {
       .mw-stats {grid-template-columns:repeat(2,minmax(0,1fr));}
-      .mw-form-grid {grid-template-columns:1fr;}
+      .mw-form-grid,
+      .mw-edit-grid {grid-template-columns:1fr;}
       .mw-field.full {grid-column:auto;}
       .mw-container {padding:22px 14px 45px;}
       .mw-panel {padding:16px;}
@@ -337,7 +396,7 @@
     }
 
     @media(max-width:380px) {
-      .mw-stats {grid-template-columns:1fr 1fr;gap:9px;}
+      .mw-stats {gap:9px;}
       .mw-stat {padding:14px;}
       .mw-stat strong {font-size:23px;}
     }
@@ -359,7 +418,9 @@
         </small>
       </div>
 
-      <button class="mw-close" id="mwClose">Close workspace</button>
+      <button class="mw-close" id="mwClose" type="button">
+        Close workspace
+      </button>
     </header>
 
     <main class="mw-container">
@@ -367,7 +428,7 @@
       <div class="mw-heading">
         <div>
           <h1>Maintenance Management</h1>
-          <p>Record, monitor and manage property maintenance requests.</p>
+          <p>Record, assign, monitor and manage property maintenance.</p>
         </div>
         <select id="mwCompany" class="mw-company" hidden></select>
       </div>
@@ -524,11 +585,47 @@
 
   function safeDate(value) {
     if (!value) return "Not specified";
-    return new Date(value).toLocaleDateString();
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "Not specified";
+
+    return date.toLocaleDateString();
   }
 
   function showError(message) {
     $("#mwRequestList").textContent = message;
+  }
+
+  function makeField(labelText, control) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "mw-field";
+
+    const label = document.createElement("label");
+    label.textContent = labelText;
+
+    wrapper.append(label, control);
+    return wrapper;
+  }
+
+  function makeInput(value, placeholder = "", type = "text") {
+    const input = document.createElement("input");
+    input.type = type;
+    input.value = value || "";
+    input.placeholder = placeholder;
+    return input;
+  }
+
+  function makeSelect(values, selected) {
+    const select = document.createElement("select");
+
+    values.forEach(value => {
+      const option = new Option(value, value);
+      select.append(option);
+    });
+
+    select.value = selected || values[0];
+    return select;
   }
 
   /* ---------- ACCESS CONTROL ---------- */
@@ -602,7 +699,6 @@
     }
 
     const companySelect = $("#mwCompany");
-
     companySelect.hidden = !isSuperAdmin;
 
     setOptions(companySelect, organizations, "Select company", "name");
@@ -612,6 +708,7 @@
         new Option("All companies", "ALL"),
         companySelect.options[1] || null
       );
+
       companySelect.value = "ALL";
       activeOrganizationId = "ALL";
     } else {
@@ -638,22 +735,27 @@
 
     estates = estateData || [];
 
-    const estateSelect = $("#mwEstate");
-    setOptions(estateSelect, estates, "Select estate", "name");
+    setOptions($("#mwEstate"), estates, "Select estate", "name");
 
     properties = [];
     units = [];
 
-    $("#mwProperty").innerHTML = '<option value="">Select property</option>';
-    $("#mwUnit").innerHTML = '<option value="">Select unit</option>';
+    $("#mwProperty").innerHTML =
+      '<option value="">Select property</option>';
+
+    $("#mwUnit").innerHTML =
+      '<option value="">Select unit</option>';
   }
 
   async function loadProperties(estateId) {
     properties = [];
     units = [];
 
-    $("#mwProperty").innerHTML = '<option value="">Select property</option>';
-    $("#mwUnit").innerHTML = '<option value="">Select unit</option>';
+    $("#mwProperty").innerHTML =
+      '<option value="">Select property</option>';
+
+    $("#mwUnit").innerHTML =
+      '<option value="">Select unit</option>';
 
     if (!estateId) return;
 
@@ -678,7 +780,8 @@
   async function loadUnits(propertyId) {
     units = [];
 
-    $("#mwUnit").innerHTML = '<option value="">Select unit</option>';
+    $("#mwUnit").innerHTML =
+      '<option value="">Select unit</option>';
 
     if (!propertyId) return;
 
@@ -725,7 +828,10 @@
         due_date,
         reported_at,
         estimated_cost,
-        actual_cost
+        actual_cost,
+        assigned_name,
+        contractor_name,
+        contractor_phone
       `)
       .in("organization_id", orgIds)
       .order("reported_at", { ascending: false })
@@ -741,10 +847,13 @@
 
   function updateStats() {
     $("#mwTotal").textContent = requests.length;
+
     $("#mwPending").textContent =
       requests.filter(r => r.status === "Pending").length;
+
     $("#mwProgress").textContent =
       requests.filter(r => r.status === "In Progress").length;
+
     $("#mwCompleted").textContent =
       requests.filter(r => r.status === "Completed").length;
   }
@@ -764,8 +873,10 @@
         request.description,
         request.category,
         request.priority,
-        request.status
-      ].join(" ").toLowerCase();
+        request.status,
+        request.assigned_name,
+        request.contractor_name
+      ].filter(Boolean).join(" ").toLowerCase();
 
       return matchesStatus && text.includes(search);
     });
@@ -773,9 +884,11 @@
     if (!visible.length) {
       const empty = document.createElement("div");
       empty.className = "mw-empty";
+
       empty.textContent = requests.length
         ? "No requests match your search."
         : "No maintenance requests have been recorded yet.";
+
       list.append(empty);
       return;
     }
@@ -790,10 +903,10 @@
       const details = document.createElement("div");
 
       const title = document.createElement("h3");
-      title.textContent = request.title;
+      title.textContent = request.title || "Untitled request";
 
       const description = document.createElement("p");
-      description.textContent = request.description;
+      description.textContent = request.description || "";
 
       const estate = estates.find(e => e.id === request.estate_id);
       const property = properties.find(p => p.id === request.property_id);
@@ -802,102 +915,157 @@
       const location = document.createElement("p");
       location.className = "mw-location";
 
-      const estateName = estate?.name || "Estate";
-      const propertyName = property?.property_name || "";
-      const unitName = unit?.unit_code || "";
-
       location.textContent = [
-        estateName,
-        propertyName,
-        unitName
+        estate?.name || "Estate",
+        property?.property_name || "",
+        unit?.unit_code || ""
       ].filter(Boolean).join(" · ");
 
       const tags = document.createElement("div");
       tags.className = "mw-tags";
 
-      const priority = document.createElement("span");
-      priority.className = "mw-tag mw-priority-" +
-        request.priority.toLowerCase();
-      priority.textContent = request.priority + " priority";
+      const priorityTag = document.createElement("span");
+      const priorityValue = request.priority || "Medium";
 
-      const category = document.createElement("span");
-      category.className = "mw-tag";
-      category.textContent = request.category;
+      priorityTag.className =
+        "mw-tag mw-priority-" + priorityValue.toLowerCase();
 
-      const date = document.createElement("span");
-      date.className = "mw-tag";
-      date.textContent = "Reported " + safeDate(request.reported_at);
+      priorityTag.textContent = priorityValue + " priority";
 
-      tags.append(priority, category, date);
+      const categoryTag = document.createElement("span");
+      categoryTag.className = "mw-tag";
+      categoryTag.textContent = request.category || "General";
+
+      const dateTag = document.createElement("span");
+      dateTag.className = "mw-tag";
+      dateTag.textContent =
+        "Reported " + safeDate(request.reported_at);
+
+      const statusTag = document.createElement("span");
+      statusTag.className = "mw-tag";
+      statusTag.textContent = request.status || "Pending";
+
+      tags.append(priorityTag, categoryTag, dateTag, statusTag);
       details.append(title, description, location, tags);
 
-      const status = document.createElement("select");
-      status.className = "mw-status-control";
-      status.setAttribute("aria-label", "Update request status");
-
-      [
-        "Pending",
-        "Assigned",
-        "In Progress",
-        "Completed",
-        "Cancelled"
-      ].forEach(value => {
-        const option = new Option(value, value);
-        status.append(option);
-      });
-
-      status.value = request.status;
-
-      status.addEventListener("change", async () => {
-        await updateStatus(request, status);
-      });
-
-      top.append(details, status);
+      top.append(details);
       item.append(top);
 
       if (request.due_date) {
         const due = document.createElement("p");
-        due.textContent = "Expected completion: " + safeDate(request.due_date);
+        due.textContent =
+          "Expected completion: " + safeDate(request.due_date);
         item.append(due);
       }
+
+      /* Assignment and tracking controls */
+
+      const editGrid = document.createElement("div");
+      editGrid.className = "mw-edit-grid";
+
+      const assignedInput = makeInput(
+        request.assigned_name,
+        "Enter technician or staff name"
+      );
+
+      const contractorInput = makeInput(
+        request.contractor_name,
+        "Enter contractor or company name"
+      );
+
+      const phoneInput = makeInput(
+        request.contractor_phone,
+        "Contractor phone number",
+        "tel"
+      );
+
+      const prioritySelect = makeSelect(
+        priorities,
+        request.priority || "Medium"
+      );
+
+      const statusSelect = makeSelect(
+        statuses,
+        request.status || "Pending"
+      );
+
+      editGrid.append(
+        makeField("Assigned technician / staff", assignedInput),
+        makeField("Contractor / company", contractorInput),
+        makeField("Contractor phone", phoneInput),
+        makeField("Priority", prioritySelect),
+        makeField("Request status", statusSelect)
+      );
+
+      const saveRow = document.createElement("div");
+      saveRow.className = "mw-save-row";
+
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.className = "mw-secondary";
+      saveButton.textContent = "Save updates";
+
+      saveButton.addEventListener("click", async () => {
+        await saveRequestUpdates(request, {
+          assigned_name: assignedInput.value.trim() || null,
+          contractor_name: contractorInput.value.trim() || null,
+          contractor_phone: phoneInput.value.trim() || null,
+          priority: prioritySelect.value,
+          status: statusSelect.value
+        }, saveButton);
+      });
+
+      saveRow.append(saveButton);
+      item.append(editGrid, saveRow);
 
       list.append(item);
     });
   }
 
-  /* ---------- UPDATE STATUS ---------- */
+  /* ---------- SAVE ASSIGNMENT AND TRACKING ---------- */
 
-  async function updateStatus(request, select) {
-    select.disabled = true;
+  async function saveRequestUpdates(request, values, button) {
+    button.disabled = true;
+    button.textContent = "Saving...";
 
-    const newStatus = select.value;
+    const now = new Date().toISOString();
 
     const updateData = {
-      status: newStatus,
-      updated_at: new Date().toISOString()
+      assigned_name: values.assigned_name,
+      contractor_name: values.contractor_name,
+      contractor_phone: values.contractor_phone,
+      priority: values.priority,
+      status: values.status,
+      updated_at: now,
+      completed_at: values.status === "Completed" ? now : null
     };
 
-    if (newStatus === "Completed") {
-      updateData.completed_at = new Date().toISOString();
-    } else {
-      updateData.completed_at = null;
+    try {
+      const { error } = await db
+        .from("maintenance_requests")
+        .update(updateData)
+        .eq("id", request.id);
+
+      if (error) throw error;
+
+      Object.assign(request, updateData);
+
+      updateStats();
+      renderRequests();
+
+      alert("Maintenance request successfully updated.");
+
+    } catch (error) {
+      console.error("Maintenance update failed:", error);
+
+      alert(
+        "Could not save maintenance updates: " +
+        (error.message || "Please try again.")
+      );
+
+      button.disabled = false;
+      button.textContent = "Save updates";
     }
-
-    const { error } = await db
-      .from("maintenance_requests")
-      .update(updateData)
-      .eq("id", request.id);
-
-    select.disabled = false;
-
-    if (error) {
-      alert("Could not update request: " + error.message);
-      select.value = request.status;
-      return;
-    }
-
-    request.status = newStatus;
-    updateStats();
   }
 
   /* ---------- REGISTER REQUEST ---------- */
@@ -957,7 +1125,10 @@
       await loadRequests();
 
     } catch (error) {
-      feedback(error.message || "Unable to save request.", "error");
+      feedback(
+        error.message || "Unable to save request.",
+        "error"
+      );
     } finally {
       button.disabled = false;
       button.textContent = "Save maintenance request";
@@ -1009,7 +1180,8 @@
   window.estateProOpenMaintenance = async function() {
     workspace.classList.add("open");
 
-    $("#mwRequestList").textContent = "Loading maintenance workspace...";
+    $("#mwRequestList").textContent =
+      "Loading maintenance workspace...";
 
     try {
       await loadAccess();
@@ -1017,7 +1189,9 @@
       await loadRequests();
 
     } catch (error) {
-      showError(error.message || "Unable to load Maintenance Management.");
+      showError(
+        error.message || "Unable to load Maintenance Management."
+      );
     }
   };
 
