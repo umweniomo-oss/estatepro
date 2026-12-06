@@ -1,6 +1,7 @@
 
 /* =====================================================
    ESTATEPRO — AUTHENTICATION + EXISTING DASHBOARD
+   COMPANY WORKSPACE NAVIGATION CONNECTED
    ===================================================== */
 
 const $ = (selector) => document.querySelector(selector);
@@ -374,7 +375,6 @@ async function loadUserRole() {
 
   badge.textContent = "Checking role...";
 
-  // Check platform-level role first.
   const { data: platformData, error: platformError } =
     await supabaseClient
       .from("platform_roles")
@@ -393,7 +393,6 @@ async function loadUserRole() {
     return;
   }
 
-  // Check organisation membership.
   const { data: membership, error: membershipError } =
     await supabaseClient
       .from("organization_memberships")
@@ -771,12 +770,45 @@ function navigate(page) {
     );
   });
 
+  // Close the mobile/sidebar menu after choosing a destination.
   $("#sidebar").classList.remove("open");
 
-  if (page !== "overview") {
-    showToast(
-      `${title} workspace will be connected in the next build stage.`
-    );
+  // Overview returns to the main dashboard.
+  if (page === "overview") {
+    const companyOverlay = $("#companyAdminOverlay");
+
+    if (companyOverlay) {
+      companyOverlay.classList.remove("open");
+    }
+
+    return;
+  }
+
+  // Connect Estates, Properties and Tenants
+  // to their existing Company Admin workspaces.
+  if (["estates", "properties", "tenants"].includes(page)) {
+    if (
+      typeof window.estateProOpenCompanySection === "function"
+    ) {
+      window.estateProOpenCompanySection(page);
+    } else {
+      showToast(
+        "Company workspace is still loading. Please try again."
+      );
+    }
+
+    return;
+  }
+
+  // Payments and Reports have their own module navigation handlers.
+  // Their existing handlers are preserved.
+  if (page === "payments" || page === "reports") {
+    return;
+  }
+
+  // Maintenance is not yet connected.
+  if (page === "maintenance") {
+    showToast("Maintenance Management is not connected yet.");
   }
 }
 
