@@ -4,6 +4,7 @@
    ESTATE CREATION + ESTATE EDITING
    PROPERTY MANAGEMENT WORKSPACE EVENT ENABLED
    WORKSPACE PERSISTENCE FIX
+   MAIN NAVIGATION CONNECTION
    ===================================================== */
 
 (() => {
@@ -156,6 +157,7 @@
       border: 1px solid #e5eaf1;
       border-radius: 13px;
       background: white;
+      scroll-margin-top: 90px;
     }
 
     .ca-section h2 {
@@ -513,14 +515,14 @@
         </form>
       </section>
 
-      <section class="ca-section">
+      <section class="ca-section" id="caEstateDirectorySection">
         <h2>Estate Directory</h2>
         <div id="caEstateList">
           <div class="ca-empty">Loading estates...</div>
         </div>
       </section>
 
-      <section class="ca-section">
+      <section class="ca-section" id="caManagementModulesSection">
         <h2>Management Modules</h2>
         <div class="ca-message">
           Property units, landlords, tenants, staff, payments,
@@ -548,6 +550,48 @@
   function closeWorkspace() {
     overlay.classList.remove("open");
   }
+
+  /*
+   * MAIN NAVIGATION CONNECTION
+   * Allows app.js to open the correct management section.
+   */
+
+  window.estateProOpenCompanySection = function(sectionName) {
+    openWorkspace();
+
+    window.setTimeout(() => {
+      const targets = {
+        estates: "#caEstateDirectorySection",
+        properties: "#propertyManagementSection",
+        tenants: "#tenantManagementModule",
+        landlords: "#landlordManagementModule"
+      };
+
+      const selector = targets[sectionName];
+
+      if (!selector) {
+        console.warn(
+          "EstatePro: Unknown company section:",
+          sectionName
+        );
+        return;
+      }
+
+      const target = overlay.querySelector(selector);
+
+      if (target) {
+        target.scrollIntoView({
+          behavior: "smooth",
+          block: "start"
+        });
+      } else {
+        console.warn(
+          "EstatePro section is not available yet:",
+          sectionName
+        );
+      }
+    }, 450);
+  };
 
   $("#caClose").addEventListener("click", closeWorkspace);
 
