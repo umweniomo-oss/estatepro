@@ -4,7 +4,7 @@
    ESTATE CREATION + ESTATE EDITING
    PROPERTY MANAGEMENT WORKSPACE EVENT ENABLED
    WORKSPACE PERSISTENCE FIX
-   MAIN NAVIGATION CONNECTION
+   FOCUSED MANAGEMENT SCREENS
    ===================================================== */
 
 (() => {
@@ -93,6 +93,38 @@
       max-width: 1150px;
       margin: auto;
       padding: 28px 20px 50px;
+    }
+
+    .ca-view-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 22px;
+      padding: 15px 17px;
+      border-radius: 11px;
+      background: #142541;
+      color: white;
+    }
+
+    .ca-view-bar strong {
+      font-size: 16px;
+    }
+
+    .ca-back-btn {
+      padding: 10px 14px;
+      border: 1px solid #d8b76a;
+      border-radius: 8px;
+      background: transparent;
+      color: #f0d58e;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ca-container > [hidden],
+    .ca-container [hidden] {
+      display: none !important;
     }
 
     .ca-welcome {
@@ -385,6 +417,14 @@
 
     <main class="ca-container">
 
+      <div class="ca-view-bar" id="caViewBar" hidden>
+        <strong id="caViewTitle">Management</strong>
+
+        <button type="button" class="ca-back-btn" id="caBackDashboard">
+          ← Back to Dashboard
+        </button>
+      </div>
+
       <div class="ca-welcome">
         <h1>Company Dashboard</h1>
         <p>Manage your company's estates and property operations.</p>
@@ -537,7 +577,22 @@
 
   /* ---------- OPEN AND CLOSE ---------- */
 
+  function showCompanyDashboard() {
+    const main = overlay.querySelector(".ca-container");
+    const viewBar = $("#caViewBar");
+
+    [...main.children].forEach(child => {
+      child.hidden = false;
+    });
+
+    viewBar.hidden = true;
+
+    const title = $("#caViewTitle");
+    if (title) title.textContent = "Management";
+  }
+
   function openWorkspace() {
+    showCompanyDashboard();
     overlay.classList.add("open");
 
     window.dispatchEvent(
@@ -551,49 +606,166 @@
     overlay.classList.remove("open");
   }
 
-  /*
-   * MAIN NAVIGATION CONNECTION
-   * Allows app.js to open the correct management section.
-   */
+  /* ---------- FOCUSED MANAGEMENT NAVIGATION ---------- */
 
   window.estateProOpenCompanySection = function(sectionName) {
     openWorkspace();
 
-    window.setTimeout(() => {
-      const targets = {
-        estates: "#caEstateDirectorySection",
-        properties: "#propertyManagementSection",
-        tenants: "#tenantManagementModule",
-        landlords: "#landlordManagementModule"
-      };
+    const main = overlay.querySelector(".ca-container");
+    const viewBar = $("#caViewBar");
+    const viewTitle = $("#caViewTitle");
 
-      const selector = targets[sectionName];
+    const views = {
+      estates: {
+        title: "Estate Management",
+        selectors: [
+          "#caEstateFormSection",
+          "#caEstateDirectorySection"
+        ]
+      },
 
-      if (!selector) {
-        console.warn(
-          "EstatePro: Unknown company section:",
-          sectionName
-        );
+      properties: {
+        title: "Properties & Units",
+        selectors: [
+          "#propertyManagementSection"
+        ]
+      },
+
+      tenants: {
+        title: "Tenant Management",
+        selectors: [
+          "#tenantManagementModule"
+        ]
+      },
+
+      landlords: {
+        title: "Landlord Management",
+        selectors: [
+          "#landlordManagementModule"
+        ]
+      }
+    };
+
+    const selectedView = views[sectionName];
+
+    if (!selectedView) {
+      console.warn(
+        "EstatePro: Unknown company section:",
+        sectionName
+      );
+      return;
+    }
+
+    let attempts = 0;
+    const maxAttempts = 40;
+
+    function displayView() {
+      const targets = selectedView.selectors
+        .map(selector => main.querySelector(selector))
+        .filter(Boolean);
+
+      if (targets.length !== selectedView.selectors.length) {
+        attempts++;
+
+        if (attempts < maxAttempts) {
+          window.setTimeout(displayView, 250);
+        } else {
+          console.warn(
+            "EstatePro: Management section could not be loaded:",
+            sectionName
+          );
+        }
+
         return;
       }
 
-      const target = overlay.querySelector(selector);
+      /*
+       * Find the direct children of the main container
+       * that contain the requested module(s).
+       */
 
-      if (target) {
-        target.scrollIntoView({
-          behavior: "smooth",
-          block: "start"
-        });
-      } else {
-        console.warn(
-          "EstatePro section is not available yet:",
-          sectionName
-        );
-      }
-    }, 450);
+      const visibleTopLevel = new Set();
+
+      targets.forEach(target => {
+        let node = target;
+
+        while (
+          node &&
+          node.parentElement &&
+          node.parentElement !== main
+        ) {
+          node = node.parentElement;
+        }
+
+        if (node && node.parentElement === main) {
+          visibleTopLevel.add(node);
+        }
+      });
+
+      /*
+       * Hide the dashboard and unrelated sections.
+       */
+
+      [...main.children].forEach(child => {
+        child.hidden =
+          child !== viewBar &&
+          !visibleTopLevel.has(child);
+      });
+
+      /*
+       * For nested modules, hide unrelated siblings
+       * inside their containing section.
+       */
+
+      targets.forEach(target => {
+        let node = target;
+
+        while (
+          node &&
+          node.parentElement &&
+          node.parentElement !== main
+        ) {
+          const parent = node.parentElement;
+
+          [...parent.children].forEach(sibling => {
+            if (sibling !== node) {
+              sibling.hidden = true;
+            }
+          });
+
+          node.hidden = false;
+          node = parent;
+        }
+      });
+
+      targets.forEach(target => {
+        target.hidden = false;
+      });
+
+      viewTitle.textContent = selectedView.title;
+      viewBar.hidden = false;
+
+      main.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+    }
+
+    displayView();
   };
 
   $("#caClose").addEventListener("click", closeWorkspace);
+
+  $("#caBackDashboard").addEventListener("click", () => {
+    showCompanyDashboard();
+
+    const main = overlay.querySelector(".ca-container");
+
+    main.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+  });
 
   /* ---------- ADMIN BUTTON ---------- */
 
