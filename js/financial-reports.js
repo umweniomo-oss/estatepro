@@ -34,10 +34,17 @@
     ].join("-");
   };
 
-  const today = new Date();
-  const defaultStart = dateISO(new Date(today.getFullYear(),0,1));
-  const defaultEnd = dateISO(new Date(today.getFullYear(),11,31));
+const today = new Date();
+const defaultStart = dateISO(new Date(today.getFullYear(),0,1));
+const defaultEnd = dateISO(new Date(today.getFullYear()+1,11,31));
 
+let reportStart = defaultStart;
+let reportEnd = defaultEnd;
+let reportEstate = "all";
+
+let reportStart = defaultStart;
+let reportEnd = defaultEnd;
+let reportEstate = "all";
   let originalHTML = null;
   let loading = false;
   let organizationId = "";
