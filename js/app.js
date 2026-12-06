@@ -352,14 +352,16 @@ function showDashboard(session) {
     logout.className = "logout-btn";
     logout.textContent = "Sign out";
     logout.addEventListener("click", signOut);
-    $(".top-actions").append(logout);
+
+    const actions = $(".top-actions");
+    if (actions) actions.append(logout);
   }
 }
 
 /* ---------- USER ROLE IDENTIFICATION ---------- */
 
 async function loadUserRole() {
-  if (!currentUser) return;
+  if (!currentUser || !supabaseClient) return;
 
   const topActions = $(".top-actions");
   if (!topActions) return;
@@ -442,6 +444,8 @@ function showLogin() {
 /* ---------- SIGN OUT ---------- */
 
 async function signOut() {
+  if (!supabaseClient) return;
+
   const { error } = await supabaseClient.auth.signOut();
 
   if (error) {
@@ -493,10 +497,6 @@ $("#authForm").addEventListener("submit", async (event) => {
       if (data.session) {
         showDashboard(data.session);
       } else {
-        showAuthMessage(
-          "Your account has been created. Please check your email and confirm your address before signing in."
-        );
-
         setAuthMode("login");
 
         showAuthMessage(
@@ -563,6 +563,11 @@ async function initialiseAuthentication() {
 /* ---------- TOAST MESSAGES ---------- */
 
 function showToast(message) {
+  if (!toast) {
+    console.log(message);
+    return;
+  }
+
   toast.textContent = message;
   toast.classList.add("show");
 
@@ -577,26 +582,34 @@ function showToast(message) {
 /* ---------- ESTATE MODAL ---------- */
 
 function openModal() {
+  if (!modal) return;
+
   modal.hidden = false;
-  $("#estateName").focus();
+
+  const estateName = $("#estateName");
+  if (estateName) estateName.focus();
 }
 
 function closeModal() {
+  if (!modal) return;
+
   modal.hidden = true;
-  form.reset();
+  if (form) form.reset();
 }
 
-$("#addEstateBtn").addEventListener("click", openModal);
-$("#modalClose").addEventListener("click", closeModal);
-$("#cancelModal").addEventListener("click", closeModal);
+if (form && modal) {
+  $("#addEstateBtn")?.addEventListener("click", openModal);
+  $("#modalClose")?.addEventListener("click", closeModal);
+  $("#cancelModal")?.addEventListener("click", closeModal);
 
-modal.addEventListener("click", (event) => {
-  if (event.target === modal) closeModal();
-});
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeModal();
+  });
 
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !modal.hidden) closeModal();
-});
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !modal.hidden) closeModal();
+  });
+}
 
 /* ---------- EXISTING ESTATE DISPLAY ---------- */
 
@@ -613,10 +626,14 @@ function loadEstates() {
 function renderEstates() {
   const estates = loadEstates();
 
-  $("#statEstates").textContent =
-    String(8 + estates.length).padStart(2, "0");
+  const stat = $("#statEstates");
+  if (stat) {
+    stat.textContent =
+      String(8 + estates.length).padStart(2, "0");
+  }
 
   const list = $("#estateList");
+  if (!list) return;
 
   estates.slice().reverse().forEach((estate) => {
     const card = document.createElement("article");
@@ -627,7 +644,7 @@ function renderEstates() {
 
     const tag = document.createElement("span");
     tag.className = "photo-tag";
-    tag.textContent = estate.type.toUpperCase();
+    tag.textContent = String(estate.type || "Estate").toUpperCase();
 
     photo.append(tag);
 
@@ -637,10 +654,10 @@ function renderEstates() {
     const details = document.createElement("div");
 
     const name = document.createElement("h3");
-    name.textContent = estate.name;
+    name.textContent = estate.name || "Unnamed estate";
 
     const address = document.createElement("p");
-    address.textContent = "📍 " + estate.address;
+    address.textContent = "📍 " + (estate.address || "");
 
     details.append(name, address);
 
@@ -663,43 +680,51 @@ renderEstates();
 
 /* ---------- SAVE NEW ESTATE LOCALLY ---------- */
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
+if (form) {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
 
-  const estate = {
-    id: crypto.randomUUID
-      ? crypto.randomUUID()
-      : String(Date.now()),
+    const estate = {
+      id: crypto.randomUUID
+        ? crypto.randomUUID()
+        : String(Date.now()),
 
-    name: $("#estateName").value.trim(),
-    address: $("#estateAddress").value.trim(),
-    type: $("#estateType").value,
-    createdAt: new Date().toISOString()
-  };
+      name: $("#estateName")?.value.trim() || "",
+      address: $("#estateAddress")?.value.trim() || "",
+      type: $("#estateType")?.value || "Residential",
+      createdAt: new Date().toISOString()
+    };
 
-  if (!estate.name || !estate.address) return;
+    if (!estate.name || !estate.address) return;
 
-  const estates = loadEstates();
-  estates.push(estate);
+    const estates = loadEstates();
+    estates.push(estate);
 
-  localStorage.setItem(
-    "estatepro_estates",
-    JSON.stringify(estates)
-  );
+    localStorage.setItem(
+      "estatepro_estates",
+      JSON.stringify(estates)
+    );
 
-  closeModal();
+    closeModal();
 
-  renderNewEstate(estate);
+    renderNewEstate(estate);
 
-  $("#statEstates").textContent =
-    String(8 + estates.length).padStart(2, "0");
+    const stat = $("#statEstates");
+    if (stat) {
+      stat.textContent =
+        String(8 + estates.length).padStart(2, "0");
+    }
 
-  showToast(
-    "Estate saved locally. Database integration is the next stage."
-  );
-});
+    showToast(
+      "Estate saved locally. Database integration is the next stage."
+    );
+  });
+}
 
 function renderNewEstate(estate) {
+  const list = $("#estateList");
+  if (!list) return;
+
   const card = document.createElement("article");
   card.className = "estate-card";
   card.dataset.new = "true";
@@ -709,7 +734,7 @@ function renderNewEstate(estate) {
 
   const tag = document.createElement("span");
   tag.className = "photo-tag";
-  tag.textContent = estate.type.toUpperCase();
+  tag.textContent = String(estate.type || "Estate").toUpperCase();
 
   photo.append(tag);
 
@@ -738,7 +763,7 @@ function renderNewEstate(estate) {
 
   card.append(photo, info, meta);
 
-  $("#estateList").prepend(card);
+  list.prepend(card);
 }
 
 /* ---------- DASHBOARD NAVIGATION ---------- */
@@ -755,13 +780,14 @@ const pageTitles = {
 
 function navigate(page) {
   if (page === "more") {
-    $("#sidebar").classList.toggle("open");
+    $("#sidebar")?.classList.toggle("open");
     return;
   }
 
   const title = pageTitles[page] || "Overview";
 
-  $("#breadcrumbTitle").textContent = title;
+  const breadcrumb = $("#breadcrumbTitle");
+  if (breadcrumb) breadcrumb.textContent = title;
 
   $$(".nav-link, .mobile-nav button").forEach((button) => {
     button.classList.toggle(
@@ -771,7 +797,7 @@ function navigate(page) {
   });
 
   // Close the mobile/sidebar menu after choosing a destination.
-  $("#sidebar").classList.remove("open");
+  $("#sidebar")?.classList.remove("open");
 
   // Overview returns to the main dashboard.
   if (page === "overview") {
@@ -800,43 +826,52 @@ function navigate(page) {
     return;
   }
 
-  // Payments and Reports have their own module navigation handlers.
-  // Their existing handlers are preserved.
+  // Payments and Reports retain their existing module handlers.
   if (page === "payments" || page === "reports") {
     return;
   }
 
   // Open the dedicated Maintenance Management workspace.
-if (page === "maintenance") {
-  if (typeof window.estateProOpenMaintenance === "function") {
-    window.estateProOpenMaintenance();
-  } else {
-    showToast("Maintenance Management is still loading. Please try again.");
+  if (page === "maintenance") {
+    if (typeof window.estateProOpenMaintenance === "function") {
+      window.estateProOpenMaintenance();
+    } else {
+      showToast(
+        "Maintenance Management is still loading. Please try again."
+      );
+    }
+
+    return;
   }
-  return;
-}
+} // Correctly close navigate() before registering event listeners.
+
+/* ---------- NAVIGATION EVENT LISTENERS ---------- */
 
 $$("[data-page]").forEach((button) => {
-  button.addEventListener("click", () => navigate(button.dataset.page));
+  button.addEventListener("click", () => {
+    navigate(button.dataset.page);
+  });
 });
 
 $$("[data-goto]").forEach((button) => {
-  button.addEventListener("click", () => navigate(button.dataset.goto));
+  button.addEventListener("click", () => {
+    navigate(button.dataset.goto);
+  });
 });
 
-$("#menuBtn").addEventListener("click", () => {
-  $("#sidebar").classList.toggle("open");
+$("#menuBtn")?.addEventListener("click", () => {
+  $("#sidebar")?.classList.toggle("open");
 });
 
-$("#notificationBtn").addEventListener("click", () => {
+$("#notificationBtn")?.addEventListener("click", () => {
   showToast("You're all caught up. No new notifications.");
 });
 
-$("#activityMore").addEventListener("click", () => {
+$("#activityMore")?.addEventListener("click", () => {
   showToast("Activity options will be available in the activity log.");
 });
 
-$("#helpBtn").addEventListener("click", () => {
+$("#helpBtn")?.addEventListener("click", () => {
   showToast("Support contact details will be added before launch.");
 });
 
