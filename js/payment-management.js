@@ -27,6 +27,24 @@
 
   const today = () => new Date().toISOString().slice(0, 10);
 
+  // Calculate the remaining balance on an individual charge.
+  const chargeBalance = charge => Math.max(
+    0,
+    Number(charge?.amount_due || 0) -
+    Number(charge?.amount_paid || 0)
+  );
+
+  const chargeStatus = charge => {
+    const balance = chargeBalance(charge);
+    const paid = Number(charge?.amount_paid || 0);
+
+    if (charge?.status === "void") return "void";
+    if (balance <= 0) return "paid";
+    if (paid > 0) return "partially_paid";
+
+    return charge?.status || "open";
+  };
+
   let savedPage = null;
   let user = null;
   let role = "";
@@ -169,13 +187,16 @@
     }
 
     .pm-tablewrap {
-      overflow:auto;
+      overflow-x:auto;
+      overflow-y:hidden;
+      -webkit-overflow-scrolling:touch;
+      width:100%;
     }
 
     .pm-table {
       width:100%;
       border-collapse:collapse;
-      min-width:560px;
+      min-width:720px;
     }
 
     .pm-table th,.pm-table td {
@@ -193,10 +214,12 @@
     }
 
     .pm-pill {
+      display:inline-block;
       padding:4px 7px;
       border-radius:20px;
       background:#f0f4f8;
       font-size:10px;
+      text-transform:capitalize;
     }
 
     .pm-pill.paid {
@@ -207,6 +230,15 @@
     .pm-pill.partial {
       background:#fff5e4;
       color:#a4772c;
+    }
+
+    .pm-balance {
+      font-weight:800;
+      color:#a4772c;
+    }
+
+    .pm-balance.zero {
+      color:#287b50;
     }
 
     .pm-empty {
@@ -312,6 +344,10 @@
       .pm-field.full {
         grid-column:auto;
       }
+
+      .pm-table {
+        min-width:720px;
+      }
     }
 
     @media print {
@@ -358,10 +394,10 @@
     charges
       .filter(c =>
         c.tenancy_id === tenancyId &&
-        !["paid","void"].includes(c.status)
+        !["paid","void"].includes(chargeStatus(c))
       )
       .map(c => {
-        const balance = Number(c.amount_due) - Number(c.amount_paid);
+        const balance = chargeBalance(c);
 
         return `<option value="${esc(c.id)}"
           data-balance="${balance}">
@@ -528,10 +564,7 @@
     ].includes(role);
 
     const outstanding = charges.reduce(
-      (sum,c) => sum + Math.max(
-        0,
-        Number(c.amount_due) - Number(c.amount_paid)
-      ),
+      (sum,c) => sum + chargeBalance(c),
       0
     );
 
@@ -557,24 +590,37 @@
         </div>`
       : "";
 
-    const chargeRows = charges.map(c => `
-      <tr>
-        <td>${esc(tenantName(c.tenant_id))}</td>
-        <td>${esc(unitName(c.unit_id))}</td>
-        <td>${esc(c.description || c.charge_type)}</td>
-        <td>${esc(c.due_date)}</td>
-        <td>${cash(c.amount_due,c.currency_code)}</td>
-        <td>${cash(c.amount_paid,c.currency_code)}</td>
-        <td>
-          <span class="pm-pill ${
-            c.status === "paid" ? "paid" :
-            c.status === "partially_paid" ? "partial" : ""
-          }">
-            ${esc(c.status.replaceAll("_"," "))}
-          </span>
-        </td>
-      </tr>
-    `).join("");
+    // Each charge now displays its own remaining balance.
+    const chargeRows = charges.map(c => {
+      const due = Number(c.amount_due || 0);
+      const paid = Number(c.amount_paid || 0);
+      const remaining = chargeBalance(c);
+      const status = chargeStatus(c);
+
+      return `
+        <tr>
+          <td>${esc(tenantName(c.tenant_id))}</td>
+          <td>${esc(unitName(c.unit_id))}</td>
+          <td>${esc(c.description || c.charge_type)}</td>
+          <td>${esc(c.due_date)}</td>
+          <td>${cash(due,c.currency_code)}</td>
+          <td>${cash(paid,c.currency_code)}</td>
+          <td>
+            <strong class="pm-balance ${remaining <= 0 ? "zero" : ""}">
+              ${cash(remaining,c.currency_code)}
+            </strong>
+          </td>
+          <td>
+            <span class="pm-pill ${
+              status === "paid" ? "paid" :
+              status === "partially_paid" ? "partial" : ""
+            }">
+              ${esc(status.replaceAll("_"," "))}
+            </span>
+          </td>
+        </tr>
+      `;
+    }).join("");
 
     const paymentRows = payments.map(p => `
       <tr>
@@ -583,7 +629,7 @@
         <td>${esc(unitName(p.unit_id))}</td>
         <td>${esc(p.payment_date)}</td>
         <td>${cash(p.amount,p.currency_code)}</td>
-        <td>${esc(p.payment_method.replaceAll("_"," "))}</td>
+        <td>${esc((p.payment_method || "other").replaceAll("_"," "))}</td>
         <td>
           <button class="pm-btn secondary"
             data-receipt="${esc(p.id)}">
@@ -784,8 +830,14 @@
                   <table class="pm-table">
                     <thead>
                       <tr>
-                        <th>Tenant</th><th>Unit</th><th>Charge</th>
-                        <th>Due</th><th>Amount</th><th>Paid</th><th>Status</th>
+                        <th>Tenant</th>
+                        <th>Unit</th>
+                        <th>Charge</th>
+                        <th>Due</th>
+                        <th>Amount</th>
+                        <th>Paid</th>
+                        <th>Outstanding</th>
+                        <th>Status</th>
                       </tr>
                     </thead>
                     <tbody>${chargeRows}</tbody>
@@ -951,10 +1003,7 @@
       return notice("Choose a valid outstanding charge.","error");
     }
 
-    const balance = Math.max(
-      0,
-      Number(charge.amount_due) - Number(charge.amount_paid)
-    );
+    const balance = chargeBalance(charge);
 
     if (amount <= 0 || amount > balance) {
       return notice(
@@ -1063,7 +1112,7 @@
 
           <tr>
             <td>Method</td>
-            <td>${esc(payment.payment_method.replaceAll("_"," "))}</td>
+            <td>${esc((payment.payment_method || "other").replaceAll("_"," "))}</td>
           </tr>
 
           <tr>
@@ -1196,6 +1245,15 @@
   db.auth.onAuthStateChange(event => {
     if (event === "SIGNED_OUT") {
       savedPage = null;
+      user = null;
+      role = "";
+      orgId = "";
+      memberships = [];
+      tenancies = [];
+      tenants = [];
+      units = [];
+      charges = [];
+      payments = [];
     }
   });
 
