@@ -1,7 +1,7 @@
 
 /* =====================================================
    ESTATEPRO — AUTHENTICATION + EXISTING DASHBOARD
-   COMPANY WORKSPACE NAVIGATION CONNECTED
+   COMPANY WORKSPACE + TENANT PORTAL CONNECTED
    ===================================================== */
 
 const $ = (selector) => document.querySelector(selector);
@@ -17,6 +17,7 @@ const toast = $("#toast");
 
 let currentUser = null;
 let authMode = "login";
+let roleLoadSequence = 0;
 
 /* ---------- AUTHENTICATION INTERFACE ---------- */
 
@@ -257,8 +258,8 @@ document.body.prepend(authScreen);
 
 /* ---------- HIDE DASHBOARD UNTIL LOGIN ---------- */
 
-appShell.hidden = true;
-mobileNav.hidden = true;
+if (appShell) appShell.hidden = true;
+if (mobileNav) mobileNav.hidden = true;
 
 function showAuthMessage(message, isError = false) {
   const box = $("#authMessage");
@@ -310,16 +311,10 @@ $("#authSwitchButton").addEventListener("click", () => {
   setAuthMode(authMode === "login" ? "register" : "login");
 });
 
-/* ---------- SHOW DASHBOARD ---------- */
+/* ---------- USER DISPLAY ---------- */
 
-function showDashboard(session) {
-  currentUser = session.user;
-
-  authScreen.hidden = true;
-  appShell.hidden = false;
-  mobileNav.hidden = false;
-
-  loadUserRole();
+function updateUserDisplay() {
+  if (!currentUser) return;
 
   const email = currentUser.email || "Signed-in user";
 
@@ -345,6 +340,22 @@ function showDashboard(session) {
   $$(".avatar").forEach(el => {
     el.textContent = initials || "EP";
   });
+}
+
+/* ---------- SHOW DASHBOARD ---------- */
+
+function showDashboard(session) {
+  if (!session?.user) return;
+
+  currentUser = session.user;
+
+  authScreen.hidden = true;
+
+  // Keep the workspace hidden until the user's role is checked.
+  if (appShell) appShell.hidden = true;
+  if (mobileNav) mobileNav.hidden = true;
+
+  updateUserDisplay();
 
   if (!$("#logoutBtn")) {
     const logout = document.createElement("button");
@@ -356,6 +367,8 @@ function showDashboard(session) {
     const actions = $(".top-actions");
     if (actions) actions.append(logout);
   }
+
+  loadUserRole();
 }
 
 /* ---------- USER ROLE IDENTIFICATION ---------- */
@@ -363,74 +376,130 @@ function showDashboard(session) {
 async function loadUserRole() {
   if (!currentUser || !supabaseClient) return;
 
+  const userBeingChecked = currentUser.id;
+  const requestNumber = ++roleLoadSequence;
+
   const topActions = $(".top-actions");
-  if (!topActions) return;
 
   let badge = $("#userRoleBadge");
 
-  if (!badge) {
+  if (topActions && !badge) {
     badge = document.createElement("span");
     badge.id = "userRoleBadge";
     badge.className = "role-badge";
     topActions.prepend(badge);
   }
 
-  badge.textContent = "Checking role...";
+  if (badge) badge.textContent = "Checking role...";
 
-  const { data: platformData, error: platformError } =
-    await supabaseClient
-      .from("platform_roles")
-      .select("role")
-      .eq("user_id", currentUser.id)
-      .maybeSingle();
+  try {
+    const { data: platformData, error: platformError } =
+      await supabaseClient
+        .from("platform_roles")
+        .select("role")
+        .eq("user_id", userBeingChecked)
+        .maybeSingle();
 
-  if (platformError) {
-    badge.textContent = "Role unavailable";
-    console.error("Platform role error:", platformError.message);
-    return;
+    if (
+      requestNumber !== roleLoadSequence ||
+      currentUser?.id !== userBeingChecked
+    ) return;
+
+    if (platformError) throw platformError;
+
+    if (platformData?.role === "super_admin") {
+      window.estateProDestroyTenantPortal?.();
+
+      if (badge) badge.textContent = "PLATFORM SUPER ADMIN";
+
+      if (appShell) appShell.hidden = false;
+      if (mobileNav) mobileNav.hidden = false;
+
+      return;
+    }
+
+    const { data: membership, error: membershipError } =
+      await supabaseClient
+        .from("organization_memberships")
+        .select("role")
+        .eq("user_id", userBeingChecked)
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+
+    if (
+      requestNumber !== roleLoadSequence ||
+      currentUser?.id !== userBeingChecked
+    ) return;
+
+    if (membershipError) throw membershipError;
+
+    const role = membership?.role;
+
+    const roleLabels = {
+      company_admin: "COMPANY ADMIN",
+      estate_admin: "ESTATE ADMIN",
+      finance_officer: "FINANCE OFFICER",
+      staff: "STAFF",
+      landlord: "LANDLORD",
+      tenant: "TENANT"
+    };
+
+    if (badge) {
+      badge.textContent = roleLabels[role] || "STANDARD ACCOUNT";
+    }
+
+    // TENANT: Open the dedicated Tenant Portal.
+    if (role === "tenant") {
+      if (appShell) appShell.hidden = true;
+      if (mobileNav) mobileNav.hidden = true;
+
+      if (typeof window.estateProInitTenantPortal !== "function") {
+        console.error("Tenant Portal script is not available.");
+
+        showAuthMessage(
+          "The Tenant Portal could not load. Please refresh the page or contact your administrator.",
+          true
+        );
+
+        return;
+      }
+
+      await window.estateProInitTenantPortal(currentUser);
+
+      return;
+    }
+
+    // Other roles retain the existing company dashboard.
+    window.estateProDestroyTenantPortal?.();
+
+    if (appShell) appShell.hidden = false;
+    if (mobileNav) mobileNav.hidden = false;
+
+  } catch (error) {
+    console.error("User role identification failed:", error);
+
+    if (badge) badge.textContent = "Role unavailable";
+
+    showToast(
+      "Unable to verify your account role. Please refresh and try again."
+    );
   }
-
-  if (platformData?.role === "super_admin") {
-    badge.textContent = "PLATFORM SUPER ADMIN";
-    return;
-  }
-
-  const { data: membership, error: membershipError } =
-    await supabaseClient
-      .from("organization_memberships")
-      .select("role")
-      .eq("user_id", currentUser.id)
-      .eq("is_active", true)
-      .limit(1)
-      .maybeSingle();
-
-  if (membershipError) {
-    badge.textContent = "Role unavailable";
-    console.error("Membership role error:", membershipError.message);
-    return;
-  }
-
-  const roleLabels = {
-    company_admin: "COMPANY ADMIN",
-    estate_admin: "ESTATE ADMIN",
-    finance_officer: "FINANCE OFFICER",
-    staff: "STAFF",
-    landlord: "LANDLORD",
-    tenant: "TENANT"
-  };
-
-  badge.textContent =
-    roleLabels[membership?.role] || "STANDARD ACCOUNT";
 }
 
 /* ---------- LOGIN SCREEN ---------- */
 
 function showLogin() {
+  roleLoadSequence++;
+
+  window.estateProDestroyTenantPortal?.();
+
   currentUser = null;
 
   authScreen.hidden = false;
-  appShell.hidden = true;
-  mobileNav.hidden = true;
+
+  if (appShell) appShell.hidden = true;
+  if (mobileNav) mobileNav.hidden = true;
 
   const logout = $("#logoutBtn");
   if (logout) logout.remove();
@@ -552,10 +621,13 @@ async function initialiseAuthentication() {
   }
 
   supabaseClient.auth.onAuthStateChange((event, session) => {
-    if (session) {
-      showDashboard(session);
-    } else if (event === "SIGNED_OUT") {
+    if (event === "SIGNED_OUT") {
       showLogin();
+      return;
+    }
+
+    if (session && event === "SIGNED_IN") {
+      showDashboard(session);
     }
   });
 }
@@ -796,10 +868,8 @@ function navigate(page) {
     );
   });
 
-  // Close the mobile/sidebar menu after choosing a destination.
   $("#sidebar")?.classList.remove("open");
 
-  // Overview returns to the main dashboard.
   if (page === "overview") {
     const companyOverlay = $("#companyAdminOverlay");
 
@@ -810,8 +880,6 @@ function navigate(page) {
     return;
   }
 
-  // Connect Estates, Properties and Tenants
-  // to their existing Company Admin workspaces.
   if (["estates", "properties", "tenants"].includes(page)) {
     if (
       typeof window.estateProOpenCompanySection === "function"
@@ -826,12 +894,10 @@ function navigate(page) {
     return;
   }
 
-  // Payments and Reports retain their existing module handlers.
   if (page === "payments" || page === "reports") {
     return;
   }
 
-  // Open the dedicated Maintenance Management workspace.
   if (page === "maintenance") {
     if (typeof window.estateProOpenMaintenance === "function") {
       window.estateProOpenMaintenance();
@@ -843,7 +909,7 @@ function navigate(page) {
 
     return;
   }
-} // Correctly close navigate() before registering event listeners.
+}
 
 /* ---------- NAVIGATION EVENT LISTENERS ---------- */
 
