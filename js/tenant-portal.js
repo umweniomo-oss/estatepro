@@ -1,7 +1,7 @@
 
 /* =========================================================
    ESTATEPRO — TENANT PORTAL
-   Dedicated dashboard for authenticated tenants
+   TENANT DASHBOARD + IN-APP NOTIFICATIONS
    ========================================================= */
 
 (() => {
@@ -18,18 +18,15 @@
   let charges = [];
   let payments = [];
   let maintenance = [];
+  let notifications = [];
   let activeTab = "overview";
-  let loading = false;
 
   const $ = (selector, root = document) => root.querySelector(selector);
 
   const escapeHTML = (value) =>
-    String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
+    String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;"
     })[char]);
 
   const money = (amount, currency = "NGN") => {
@@ -45,7 +42,7 @@
     }
   };
 
-  const date = (value) => {
+  const date = value => {
     if (!value) return "Not provided";
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime())
@@ -59,6 +56,7 @@
 
   const notify = (message, type = "info") => {
     let box = $("#tenant-toast");
+
     if (!box) {
       box = document.createElement("div");
       box.id = "tenant-toast";
@@ -246,17 +244,24 @@
         color: #475569;
       }
 
-      .tp-status.active, .tp-status.approved, .tp-status.paid {
+      .tp-status.active,
+      .tp-status.approved,
+      .tp-status.paid,
+      .tp-status.read {
         background: #dcfce7;
         color: #166534;
       }
 
-      .tp-status.pending, .tp-status.submitted, .tp-status.awaiting_signature {
+      .tp-status.pending,
+      .tp-status.submitted,
+      .tp-status.awaiting_signature,
+      .tp-status.unread {
         background: #fef3c7;
         color: #92400e;
       }
 
-      .tp-status.rejected, .tp-status.overdue {
+      .tp-status.rejected,
+      .tp-status.overdue {
         background: #fee2e2;
         color: #991b1b;
       }
@@ -318,7 +323,7 @@
         margin-bottom: 15px;
       }
 
-      .tp-toast {
+      .tenant-toast {
         position: fixed;
         bottom: 20px;
         left: 50%;
@@ -335,13 +340,13 @@
         font-size: 13px;
       }
 
-      .tp-toast.show {
+      .tenant-toast.show {
         opacity: 1;
         transform: translate(-50%, 0);
       }
 
-      .tp-toast.error { background: #991b1b; }
-      .tp-toast.success { background: #166534; }
+      .tenant-toast.error { background: #991b1b; }
+      .tenant-toast.success { background: #166534; }
 
       @media(max-width: 800px) {
         .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -368,11 +373,26 @@
       .maybeSingle();
 
     if (tenantError) throw tenantError;
+
     if (!tenantData) {
       throw new Error("Your tenant profile could not be found. Please contact your estate administrator.");
     }
 
     tenant = tenantData;
+
+    const { data: notificationData, error: notificationError } = await db
+      .from("tenant_notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (notificationError) {
+      console.warn("Tenant notifications:", notificationError);
+      notifications = [];
+    } else {
+      notifications = notificationData || [];
+    }
 
     const { data: tenancyData, error: tenancyError } = await db
       .from("tenancies")
@@ -466,6 +486,7 @@
 
   function statusBadge(value) {
     const status = String(value || "unknown").toLowerCase();
+
     return `<span class="tp-status ${escapeHTML(status)}">${escapeHTML(
       status.replaceAll("_", " ")
     )}</span>`;
@@ -483,6 +504,7 @@
     injectStyles();
 
     let root = $("#tenant-portal");
+
     if (!root) {
       root = document.createElement("div");
       root.id = "tenant-portal";
@@ -493,7 +515,13 @@
 
     root.innerHTML = `
       <header class="tp-topbar">
-        <div class="tp-brand">ESTATE<span>PRO</span></div>
+        <div class="tp-brand">
+          ESTATE<span>PRO</span>
+          <span style="font-size:10px;letter-spacing:1px;background:#e0efff;color:#17365f;padding:5px 8px;border-radius:20px;margin-left:7px;vertical-align:middle">
+            TENANT
+          </span>
+        </div>
+
         <div class="tp-user">
           ${escapeHTML(name)}
           <button class="tp-button secondary" id="tp-logout" style="margin-left:10px;padding:8px 12px">
@@ -519,12 +547,15 @@
   }
 
   function renderNavigation() {
+    const unread = notifications.filter(n => !n.read_at).length;
+
     const tabs = [
       ["overview", "My Dashboard"],
       ["apartment", "My Apartment"],
       ["rent", "Rent & Charges"],
       ["agreement", "Lease Agreement"],
       ["maintenance", "Maintenance"],
+      ["notifications", unread ? `Notifications (${unread})` : "Notifications"],
       ["profile", "My Profile"]
     ];
 
@@ -551,6 +582,7 @@
 
     const balance = outstandingBalance();
     const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const unread = notifications.filter(n => !n.read_at).length;
 
     return `
       <div class="tp-stats">
@@ -558,14 +590,17 @@
           <div class="tp-stat-label">Monthly Rent</div>
           <div class="tp-stat-value">${money(tenancy.monthly_rent, currency())}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Outstanding Balance</div>
           <div class="tp-stat-value">${money(balance, currency())}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Payments Recorded</div>
           <div class="tp-stat-value">${money(totalPaid, currency())}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Tenancy Status</div>
           <div class="tp-stat-value">${statusBadge(tenancy.status)}</div>
@@ -603,6 +638,12 @@
         ${maintenance.length ? maintenanceTable(maintenance.slice(0, 4)) : '<div class="tp-empty">You have not submitted any maintenance requests.</div>'}
         <button class="tp-button secondary" data-go="maintenance">Open Maintenance</button>
       </div>
+
+      <div class="tp-card" style="margin-top:15px">
+        <h2 class="tp-section-title">Notifications</h2>
+        <p>${unread ? `You have ${unread} unread notification(s).` : "You have no unread notifications."}</p>
+        <button class="tp-button secondary" data-go="notifications">View Notifications</button>
+      </div>
     `;
   }
 
@@ -610,6 +651,7 @@
     return `
       <div class="tp-card">
         <h2 class="tp-section-title">My Apartment Details</h2>
+
         <div class="tp-grid">
           ${field("Estate Name", estate?.name)}
           ${field("Estate Code", estate?.estate_code)}
@@ -646,6 +688,7 @@
               <th>Status</th>
             </tr>
           </thead>
+
           <tbody>
             ${rows.map(p => `
               <tr>
@@ -676,10 +719,12 @@
               <th>Status</th>
             </tr>
           </thead>
+
           <tbody>
             ${rows.map(c => {
               const due = Number(c.amount_due || 0);
               const paid = Number(c.amount_paid || 0);
+
               return `
                 <tr>
                   <td>${escapeHTML(c.charge_type || "Charge")}</td>
@@ -703,10 +748,12 @@
           <div class="tp-stat-label">Monthly Rent</div>
           <div class="tp-stat-value">${money(tenancy?.monthly_rent, currency())}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Outstanding Charges</div>
           <div class="tp-stat-value">${money(outstandingBalance(), currency())}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Total Payments</div>
           <div class="tp-stat-value">${money(
@@ -714,6 +761,7 @@
             currency()
           )}</div>
         </div>
+
         <div class="tp-card">
           <div class="tp-stat-label">Payment Records</div>
           <div class="tp-stat-value">${payments.length}</div>
@@ -741,6 +789,7 @@
     return `
       <div class="tp-card">
         <h2 class="tp-section-title">My Lease Agreement</h2>
+
         <div class="tp-notice">
           Upload your signed lease agreement here. Your estate administrator will review it and update its approval status.
         </div>
@@ -791,6 +840,7 @@
               <th>Status</th>
             </tr>
           </thead>
+
           <tbody>
             ${rows.map(r => `
               <tr>
@@ -810,8 +860,11 @@
     return `
       <div class="tp-card" style="margin-bottom:15px">
         <h2 class="tp-section-title">Submit a Maintenance Request</h2>
+
         ${tenancy?.status !== "active" ? `
-          <div class="tp-notice">Your tenancy must be active before you can submit a maintenance request. Please contact management.</div>
+          <div class="tp-notice">
+            Your tenancy must be active before you can submit a maintenance request. Please contact management.
+          </div>
         ` : `
           <form id="tp-maintenance-form" class="tp-form">
             <label>Request Title</label>
@@ -850,10 +903,90 @@
     `;
   }
 
+  function renderNotifications() {
+    if (!notifications.length) {
+      return `
+        <div class="tp-card">
+          <h2 class="tp-section-title">Notifications</h2>
+          <div class="tp-empty">
+            You're all caught up. Important updates about your rent, payments, lease and maintenance will appear here.
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="tp-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 class="tp-section-title" style="margin:4px 0 14px">Notifications</h2>
+          <span class="tp-status">
+            ${notifications.filter(n => !n.read_at).length} unread
+          </span>
+        </div>
+
+        <div style="display:grid;gap:10px">
+          ${notifications.map(n => `
+            <article style="
+              border:1px solid #e5eaf2;
+              border-left:4px solid ${n.read_at ? "#cbd5e1" : "#2563eb"};
+              background:${n.read_at ? "#fff" : "#f5f9ff"};
+              border-radius:11px;
+              padding:14px
+            ">
+              <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+                <div style="font-weight:800;font-size:14px">${escapeHTML(n.title)}</div>
+                ${statusBadge(n.read_at ? "read" : "unread")}
+              </div>
+
+              <div style="font-size:13px;color:#526176;line-height:1.55;margin:8px 0">
+                ${escapeHTML(n.message)}
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <span style="font-size:11px;color:#718096">
+                  ${date(n.created_at)} · ${escapeHTML(n.category || "general")}
+                </span>
+
+                ${n.read_at ? "" : `
+                  <button
+                    class="tp-button secondary"
+                    data-read-notification="${escapeHTML(n.id)}"
+                    style="padding:7px 10px;font-size:11px"
+                  >
+                    Mark as read
+                  </button>
+                `}
+              </div>
+            </article>
+          `).join("")}
+        </div>
+      </div>`;
+  }
+
+  async function markNotificationRead(id) {
+    const { error } = await db
+      .from("tenant_notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      console.error("Mark notification read:", error);
+      notify("Could not update this notification.", "error");
+      return;
+    }
+
+    notifications = notifications.map(n =>
+      n.id === id ? { ...n, read_at: new Date().toISOString() } : n
+    );
+
+    render();
+  }
+
   function renderProfile() {
     return `
       <div class="tp-card">
         <h2 class="tp-section-title">My Personal Information</h2>
+
         <div class="tp-grid">
           ${field("Full Name", tenant?.full_name)}
           ${field("Email Address", tenant?.email || user.email)}
@@ -864,6 +997,7 @@
           ${field("Emergency Contact Phone", tenant?.emergency_contact_phone)}
           ${field("Tenant Account Status", tenant?.status)}
         </div>
+
         <div class="tp-notice">
           To update your personal information, please contact your estate administrator.
         </div>
@@ -876,7 +1010,7 @@
 
     let page = "";
 
-    if (!tenancy && activeTab !== "profile") {
+    if (!tenancy && activeTab !== "profile" && activeTab !== "notifications") {
       page = `
         <div class="tp-card">
           <h2 class="tp-section-title">Your tenancy has not been set up</h2>
@@ -890,6 +1024,7 @@
         case "rent": page = renderRent(); break;
         case "agreement": page = renderAgreement(); break;
         case "maintenance": page = renderMaintenance(); break;
+        case "notifications": page = renderNotifications(); break;
         case "profile": page = renderProfile(); break;
         default: page = renderOverview();
       }
@@ -917,6 +1052,12 @@
     $("#tp-agreement-form")?.addEventListener("submit", uploadAgreement);
     $("#tp-view-signed")?.addEventListener("click", viewSignedAgreement);
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
+
+    $("#tp-content").querySelectorAll("[data-read-notification]").forEach(button => {
+      button.addEventListener("click", () =>
+        markNotificationRead(button.dataset.readNotification)
+      );
+    });
   }
 
   async function uploadAgreement(event) {
@@ -928,6 +1069,7 @@
     if (!file || !tenancy) return;
 
     const allowed = ["application/pdf", "image/png", "image/jpeg"];
+
     if (!allowed.includes(file.type)) {
       notify("Please upload a PDF, PNG or JPG file.", "error");
       return;
@@ -980,6 +1122,7 @@
       notify(error.message || "Could not upload agreement.", "error");
     } finally {
       const currentButton = $("#tp-agreement-submit");
+
       if (currentButton) {
         currentButton.disabled = false;
         currentButton.textContent = "Upload Signed Agreement";
@@ -996,7 +1139,9 @@
         .createSignedUrl(tenancy.signed_agreement_url, 300);
 
       if (error) throw error;
+
       window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+
     } catch (error) {
       console.error(error);
       notify("Unable to open the uploaded agreement.", "error");
@@ -1074,19 +1219,21 @@
       user = data.user;
     }
 
-    if (!user) throw new Error("Please sign in to access your tenant portal.");
-
-    loading = true;
+    if (!user) {
+      throw new Error("Please sign in to access your tenant portal.");
+    }
 
     try {
       await loadTenantData();
       renderShell();
       render();
+
     } catch (error) {
       console.error("Tenant portal:", error);
       injectStyles();
 
       let root = $("#tenant-portal");
+
       if (!root) {
         root = document.createElement("div");
         root.id = "tenant-portal";
@@ -1103,13 +1250,12 @@
         </div>`;
 
       $("#tp-retry")?.addEventListener("click", () => init(user));
-    } finally {
-      loading = false;
     }
   }
 
   function destroy() {
     $("#tenant-portal")?.remove();
+
     user = null;
     tenant = null;
     tenancy = null;
@@ -1119,6 +1265,7 @@
     charges = [];
     payments = [];
     maintenance = [];
+    notifications = [];
     activeTab = "overview";
   }
 
