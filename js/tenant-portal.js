@@ -1,4 +1,3 @@
-
 /* =========================================================
    ESTATEPRO — TENANT PORTAL
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
@@ -457,8 +456,7 @@
         .select("*")
         .eq("id", unit.property_id)
         .maybeSingle();
-
-      if (!error) property = data;
+            if (!error) property = data;
     }
 
     if (property?.estate_id) {
@@ -686,6 +684,7 @@
               <th>Amount</th>
               <th>Method</th>
               <th>Status</th>
+              <th>Action</th>
             </tr>
           </thead>
 
@@ -697,11 +696,83 @@
                 <td>${money(p.amount, p.currency_code || currency())}</td>
                 <td>${escapeHTML(p.payment_method || "—")}</td>
                 <td>${statusBadge(p.status)}</td>
+                <td>
+                  <button type="button" class="tp-button secondary"
+                    data-tenant-receipt="${escapeHTML(p.id)}"
+                    style="padding:7px 10px;font-size:11px">
+                    View Receipt
+                  </button>
+                </td>
               </tr>
             `).join("")}
           </tbody>
         </table>
       </div>`;
+  }
+
+  function openTenantReceipt(paymentId) {
+    const payment = payments.find(p => p.id === paymentId);
+
+    if (!payment || !tenancy || payment.tenancy_id !== tenancy.id) {
+      notify("This payment receipt is not available.", "error");
+      return;
+    }
+
+    const method = String(payment.payment_method || "Other")
+      .replaceAll("_", " ")
+      .replace(/\\b\\w/g, letter => letter.toUpperCase());
+
+    const modal = document.createElement("div");
+    modal.id = "tpReceiptModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(10,18,32,.82);overflow-y:auto;padding:20px 12px;";
+    modal.innerHTML = `
+      <div class="tp-receipt-actions" style="display:flex;justify-content:center;gap:10px;margin:0 auto 14px;max-width:760px">
+        <button class="tp-button" type="button" id="tpReceiptPrint">Print / Save PDF</button>
+        <button class="tp-button secondary" type="button" id="tpReceiptClose">Close</button>
+      </div>
+      <article class="tp-receipt-paper" style="background:#fff;color:#172033;max-width:760px;margin:0 auto;padding:38px;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25)">
+        <div style="color:#173b70;font-weight:800;letter-spacing:2px;font-size:20px;text-align:center">ESTATEPRO</div>
+        <h2 style="text-align:center;margin:20px 0 5px">PAYMENT RECEIPT</h2>
+        <p style="text-align:center;color:#64748b">Payment record</p>
+        <table style="width:100%;border-collapse:collapse;margin-top:28px"><tbody>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Receipt Number</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(payment.receipt_number || "Not assigned")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Received From</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(tenant?.full_name || user.email || "Tenant")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Estate</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(estate?.name || "—")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Property</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(property?.property_name || "—")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Unit</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(unit?.unit_code || "—")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Payment Date</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${date(payment.payment_date)}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Payment Method</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(method)}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Payment Reference</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(payment.payment_reference || "—")}</td></tr>
+          <tr><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;color:#64748b">Payment Status</td><td style="padding:12px 8px;border-bottom:1px solid #e5eaf1;text-align:right;font-weight:600">${escapeHTML(payment.status || "Recorded")}</td></tr>
+        </tbody></table>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:25px;padding:18px;background:#f1f5f9;border-radius:8px">
+          <span>AMOUNT RECEIVED</span>
+          <strong style="font-size:23px;color:#173b70">${money(payment.amount, payment.currency_code || currency())}</strong>
+        </div>
+        <p style="margin:24px 0 0;text-align:center;color:#718096;font-size:12px">Please keep this receipt for your records.</p>
+      </article>`;
+
+    document.querySelector("#tpReceiptModal")?.remove();
+    document.body.appendChild(modal);
+    modal.querySelector("#tpReceiptPrint").addEventListener("click", () => {
+      const printStyle = document.createElement("style");
+      printStyle.id = "tpReceiptPrintStyle";
+      printStyle.textContent = `
+        @media print {
+          body * { visibility: hidden !important; }
+          #tpReceiptModal, #tpReceiptModal * { visibility: visible !important; }
+          #tpReceiptModal { position:absolute !important; inset:0 !important; padding:0 !important; background:#fff !important; }
+          #tpReceiptModal .tp-receipt-actions { display:none !important; }
+          #tpReceiptModal .tp-receipt-paper { box-shadow:none !important; border-radius:0 !important; max-width:none !important; }
+        }`;
+      document.head.appendChild(printStyle);
+      window.print();
+      setTimeout(() => printStyle.remove(), 1000);
+    });
+    modal.querySelector("#tpReceiptClose").addEventListener("click", () => modal.remove());
+    modal.addEventListener("click", event => {
+      if (event.target === modal) modal.remove();
+    });
   }
 
   function chargeTable(rows) {
@@ -845,7 +916,7 @@
             ${rows.map(r => `
               <tr>
                 <td>${escapeHTML(r.title || "Maintenance request")}</td>
-                <td>${escapeHTML(r.category || "—")}</td>
+                                <td>${escapeHTML(r.category || "—")}</td>
                 <td>${date(r.created_at)}</td>
                 <td>${escapeHTML(r.priority || "Normal")}</td>
                 <td>${statusBadge(r.status)}</td>
@@ -1052,6 +1123,12 @@
     $("#tp-agreement-form")?.addEventListener("submit", uploadAgreement);
     $("#tp-view-signed")?.addEventListener("click", viewSignedAgreement);
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
+
+    $("#tp-content").querySelectorAll("[data-tenant-receipt]").forEach(button => {
+      button.addEventListener("click", () =>
+        openTenantReceipt(button.dataset.tenantReceipt)
+      );
+    });
 
     $("#tp-content").querySelectorAll("[data-read-notification]").forEach(button => {
       button.addEventListener("click", () =>
