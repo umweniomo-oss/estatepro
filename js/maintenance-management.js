@@ -1,7 +1,8 @@
 
 /* =====================================================
    ESTATEPRO — MAINTENANCE MANAGEMENT
-   PART 2: ASSIGNMENT, PRIORITY & STATUS TRACKING
+   PART 3: EXPENSES, COST TRACKING & MAINTENANCE HISTORY
+   Includes Parts 1 and 2
    ===================================================== */
 
 (() => {
@@ -23,6 +24,7 @@
   let properties = [];
   let units = [];
   let requests = [];
+  let expensesByRequest = new Map();
   let isSuperAdmin = false;
 
   const statuses = [
@@ -34,6 +36,13 @@
   ];
 
   const priorities = ["Low", "Medium", "High", "Emergency"];
+
+  const expenseTypes = [
+    "Labour",
+    "Materials",
+    "Contractor",
+    "Other"
+  ];
 
   /* ---------- STYLES ---------- */
 
@@ -385,6 +394,134 @@
       font-size:12px;
     }
 
+    /* EXPENSE MANAGEMENT */
+
+    .mw-expense-panel {
+      margin-top:17px;
+      padding:16px;
+      border:1px solid #e5eaf1;
+      border-radius:10px;
+      background:#fbfcfe;
+    }
+
+    .mw-expense-heading {
+      margin-bottom:13px;
+      color:#142541;
+      font-size:14px;
+      font-weight:900;
+    }
+
+    .mw-expense-totals {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:10px;
+      margin-bottom:16px;
+    }
+
+    .mw-expense-total {
+      padding:13px;
+      border:1px solid #e5eaf1;
+      border-radius:8px;
+      background:white;
+    }
+
+    .mw-expense-total small {
+      display:block;
+      margin-bottom:7px;
+      color:#718096;
+      font-size:11px;
+    }
+
+    .mw-expense-total strong {
+      display:block;
+      color:#142541;
+      font-size:17px;
+      overflow-wrap:anywhere;
+    }
+
+    .mw-expense-history-title {
+      margin:16px 0 9px;
+      color:#46566d;
+      font-size:12px;
+      font-weight:900;
+    }
+
+    .mw-expense-row {
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:12px;
+      padding:11px 0;
+      border-bottom:1px solid #edf0f5;
+    }
+
+    .mw-expense-row:last-child {border-bottom:0;}
+
+    .mw-expense-row strong {
+      display:block;
+      color:#142541;
+      font-size:12px;
+      margin-bottom:4px;
+    }
+
+    .mw-expense-row small {
+      display:block;
+      color:#718096;
+      font-size:11px;
+      line-height:1.5;
+    }
+
+    .mw-expense-amount {
+      flex-shrink:0;
+      color:#142541;
+      font-size:12px;
+      font-weight:900;
+      text-align:right;
+    }
+
+    .mw-expense-form {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:11px;
+      margin-top:14px;
+      padding-top:15px;
+      border-top:1px solid #e5eaf1;
+    }
+
+    .mw-expense-form .mw-field label {
+      font-size:11px;
+    }
+
+    .mw-expense-form input,
+    .mw-expense-form select {
+      padding:10px;
+      border:1px solid #dce2eb;
+      border-radius:7px;
+      background:white;
+      color:#172942;
+      font:inherit;
+      font-size:12px;
+      width:100%;
+    }
+
+    .mw-expense-form .mw-field.full {
+      grid-column:1/-1;
+    }
+
+    .mw-expense-actions {
+      display:flex;
+      justify-content:flex-end;
+      grid-column:1/-1;
+      margin-top:2px;
+    }
+
+    .mw-expense-note {
+      color:#718096;
+      font-size:11px;
+      line-height:1.5;
+      margin-top:8px;
+    }
+
     @media(max-width:700px) {
       .mw-stats {grid-template-columns:repeat(2,minmax(0,1fr));}
       .mw-form-grid,
@@ -393,12 +530,16 @@
       .mw-container {padding:22px 14px 45px;}
       .mw-panel {padding:16px;}
       .mw-heading h1 {font-size:23px;}
+      .mw-expense-form {grid-template-columns:1fr;}
+      .mw-expense-form .mw-field.full,
+      .mw-expense-actions {grid-column:auto;}
     }
 
     @media(max-width:380px) {
       .mw-stats {gap:9px;}
       .mw-stat {padding:14px;}
       .mw-stat strong {font-size:23px;}
+      .mw-expense-totals {grid-template-columns:1fr;}
     }
   `;
 
@@ -516,6 +657,13 @@
               <input id="mwDueDate" type="date">
             </div>
 
+            <div class="mw-field">
+              <label for="mwEstimatedCost">Estimated maintenance cost (₦)</label>
+              <input id="mwEstimatedCost" type="number"
+                min="0" step="0.01"
+                placeholder="Optional estimate">
+            </div>
+
             <div class="mw-field full">
               <label for="mwDescription">Description of the problem *</label>
               <textarea id="mwDescription" required
@@ -591,6 +739,31 @@
     if (Number.isNaN(date.getTime())) return "Not specified";
 
     return date.toLocaleDateString();
+  }
+
+  function localDateValue(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+  }
+
+  function money(value) {
+    const amount = Number(value || 0);
+
+    return new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency: "NGN",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(amount);
   }
 
   function showError(message) {
@@ -803,6 +976,250 @@
     );
   }
 
+  /* ---------- LOAD MAINTENANCE EXPENSES ---------- */
+
+  async function loadExpenses() {
+    expensesByRequest = new Map();
+
+    const requestIds = requests.map(request => request.id);
+
+    if (!requestIds.length) return;
+
+    const { data, error } = await db
+      .from("maintenance_expenses")
+      .select(`
+        id,
+        maintenance_request_id,
+        organization_id,
+        expense_type,
+        description,
+        amount,
+        currency_code,
+        vendor_name,
+        expense_date,
+        recorded_by,
+        created_at
+      `)
+      .in("maintenance_request_id", requestIds)
+      .order("expense_date", { ascending: false });
+
+    if (error) throw error;
+
+    (data || []).forEach(expense => {
+      const requestId = expense.maintenance_request_id;
+
+      if (!expensesByRequest.has(requestId)) {
+        expensesByRequest.set(requestId, []);
+      }
+
+      expensesByRequest.get(requestId).push(expense);
+    });
+  }
+
+  /* ---------- EXPENSE HISTORY AND FORM ---------- */
+
+  function buildExpensePanel(request) {
+    const panel = document.createElement("section");
+    panel.className = "mw-expense-panel";
+
+    const heading = document.createElement("div");
+    heading.className = "mw-expense-heading";
+    heading.textContent = "Maintenance expenses & history";
+
+    const expenses = expensesByRequest.get(request.id) || [];
+
+    const actualTotal = expenses.reduce(
+      (total, expense) => total + Number(expense.amount || 0),
+      0
+    );
+
+    const estimated = Number(request.estimated_cost || 0);
+
+    const totals = document.createElement("div");
+    totals.className = "mw-expense-totals";
+
+    const estimatedBox = document.createElement("div");
+    estimatedBox.className = "mw-expense-total";
+
+    const estimatedLabel = document.createElement("small");
+    estimatedLabel.textContent = "Estimated cost";
+
+    const estimatedValue = document.createElement("strong");
+    estimatedValue.textContent = money(estimated);
+
+    estimatedBox.append(estimatedLabel, estimatedValue);
+
+    const actualBox = document.createElement("div");
+    actualBox.className = "mw-expense-total";
+
+    const actualLabel = document.createElement("small");
+    actualLabel.textContent = "Actual expenditure";
+
+    const actualValue = document.createElement("strong");
+    actualValue.textContent = money(actualTotal);
+
+    actualBox.append(actualLabel, actualValue);
+    totals.append(estimatedBox, actualBox);
+
+    const historyTitle = document.createElement("div");
+    historyTitle.className = "mw-expense-history-title";
+    historyTitle.textContent = `Expense history (${expenses.length})`;
+
+    const history = document.createElement("div");
+
+    if (!expenses.length) {
+      const empty = document.createElement("p");
+      empty.className = "mw-expense-note";
+      empty.textContent = "No expenses have been recorded for this request yet.";
+      history.append(empty);
+    } else {
+      expenses.forEach(expense => {
+        const row = document.createElement("div");
+        row.className = "mw-expense-row";
+
+        const information = document.createElement("div");
+
+        const name = document.createElement("strong");
+        name.textContent =
+          `${expense.expense_type || "Other"} — ${expense.description || "Expense"}`;
+
+        const details = document.createElement("small");
+        details.textContent = [
+          expense.vendor_name ? `Vendor: ${expense.vendor_name}` : "",
+          `Date: ${safeDate(expense.expense_date)}`
+        ].filter(Boolean).join(" · ");
+
+        information.append(name, details);
+
+        const amount = document.createElement("div");
+        amount.className = "mw-expense-amount";
+        amount.textContent = money(expense.amount);
+
+        row.append(information, amount);
+        history.append(row);
+      });
+    }
+
+    const form = document.createElement("form");
+    form.className = "mw-expense-form";
+
+    const typeSelect = makeSelect(expenseTypes, "Labour");
+    const amountInput = makeInput("", "Enter amount", "number");
+    amountInput.min = "0.01";
+    amountInput.step = "0.01";
+    amountInput.required = true;
+
+    const descriptionInput = makeInput(
+      "",
+      "e.g. Replacement of damaged pipe"
+    );
+    descriptionInput.required = true;
+
+    const vendorInput = makeInput(
+      "",
+      "Contractor or supplier name (optional)"
+    );
+
+    const dateInput = makeInput(
+      localDateValue(new Date()),
+      "",
+      "date"
+    );
+    dateInput.required = true;
+
+    const typeField = makeField("Expense type", typeSelect);
+    const amountField = makeField("Amount (₦)", amountInput);
+    const descriptionField = makeField("Description", descriptionInput);
+    descriptionField.classList.add("full");
+
+    const vendorField = makeField("Vendor / contractor", vendorInput);
+    const dateField = makeField("Expense date", dateInput);
+
+    const actions = document.createElement("div");
+    actions.className = "mw-expense-actions";
+
+    const saveExpenseButton = document.createElement("button");
+    saveExpenseButton.type = "submit";
+    saveExpenseButton.className = "mw-secondary";
+    saveExpenseButton.textContent = "＋ Add expense";
+
+    actions.append(saveExpenseButton);
+
+    form.append(
+      typeField,
+      amountField,
+      descriptionField,
+      vendorField,
+      dateField,
+      actions
+    );
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+
+      const amount = Number(amountInput.value);
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        alert("Enter a valid expense amount greater than zero.");
+        return;
+      }
+
+      if (!descriptionInput.value.trim()) {
+        alert("Enter a description for this expense.");
+        return;
+      }
+
+      saveExpenseButton.disabled = true;
+      saveExpenseButton.textContent = "Saving expense...";
+
+      try {
+        const expenseRecord = {
+          maintenance_request_id: request.id,
+          organization_id: request.organization_id,
+          expense_type: typeSelect.value,
+          description: descriptionInput.value.trim(),
+          amount,
+          currency_code: request.currency_code || "NGN",
+          vendor_name: vendorInput.value.trim() || null,
+          expense_date: dateInput.value,
+          recorded_by: currentUser.id
+        };
+
+        const { error } = await db
+          .from("maintenance_expenses")
+          .insert(expenseRecord);
+
+        if (error) throw error;
+
+        await loadExpenses();
+        renderRequests();
+
+        alert("Maintenance expense successfully recorded.");
+
+      } catch (error) {
+        console.error("Expense recording failed:", error);
+
+        alert(
+          "Could not save this expense: " +
+          (error.message || "Please try again.")
+        );
+
+        saveExpenseButton.disabled = false;
+        saveExpenseButton.textContent = "＋ Add expense";
+      }
+    });
+
+    panel.append(
+      heading,
+      totals,
+      historyTitle,
+      history,
+      form
+    );
+
+    return panel;
+  }
+
   /* ---------- REQUEST LIST ---------- */
 
   async function loadRequests() {
@@ -831,7 +1248,8 @@
         actual_cost,
         assigned_name,
         contractor_name,
-        contractor_phone
+        contractor_phone,
+        currency_code
       `)
       .in("organization_id", orgIds)
       .order("reported_at", { ascending: false })
@@ -840,6 +1258,13 @@
     if (error) throw error;
 
     requests = data || [];
+
+    try {
+      await loadExpenses();
+    } catch (expenseError) {
+      console.error("Could not load maintenance expenses:", expenseError);
+      expensesByRequest = new Map();
+    }
 
     renderRequests();
     updateStats();
@@ -1018,6 +1443,10 @@
       saveRow.append(saveButton);
       item.append(editGrid, saveRow);
 
+      /* Expense history and recording form */
+
+      item.append(buildExpensePanel(request));
+
       list.append(item);
     });
   }
@@ -1097,6 +1526,16 @@
         throw new Error("Please select a valid unit.");
       }
 
+      const estimatedCostValue = $("#mwEstimatedCost").value;
+
+      const estimatedCost = estimatedCostValue === ""
+        ? 0
+        : Number(estimatedCostValue);
+
+      if (!Number.isFinite(estimatedCost) || estimatedCost < 0) {
+        throw new Error("Please enter a valid estimated maintenance cost.");
+      }
+
       const record = {
         organization_id: estate.organization_id,
         estate_id: estate.id,
@@ -1108,6 +1547,7 @@
         priority: $("#mwPriority").value,
         status: "Pending",
         due_date: $("#mwDueDate").value || null,
+        estimated_cost: estimatedCost,
         reported_by: currentUser.id,
         created_by: currentUser.id
       };
