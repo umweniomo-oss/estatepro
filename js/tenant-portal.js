@@ -1,0 +1,1128 @@
+
+/* =========================================================
+   ESTATEPRO — TENANT PORTAL
+   Dedicated dashboard for authenticated tenants
+   ========================================================= */
+
+(() => {
+  "use strict";
+
+  const db = window.supabaseClient;
+
+  let user = null;
+  let tenant = null;
+  let tenancy = null;
+  let unit = null;
+  let property = null;
+  let estate = null;
+  let charges = [];
+  let payments = [];
+  let maintenance = [];
+  let activeTab = "overview";
+  let loading = false;
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+
+  const escapeHTML = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]);
+
+  const money = (amount, currency = "NGN") => {
+    const value = Number(amount || 0);
+    try {
+      return new Intl.NumberFormat("en-NG", {
+        style: "currency",
+        currency,
+        maximumFractionDigits: 2
+      }).format(value);
+    } catch {
+      return `${currency} ${value.toLocaleString()}`;
+    }
+  };
+
+  const date = (value) => {
+    if (!value) return "Not provided";
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime())
+      ? escapeHTML(value)
+      : parsed.toLocaleDateString("en-NG", {
+          day: "numeric",
+          month: "short",
+          year: "numeric"
+        });
+  };
+
+  const notify = (message, type = "info") => {
+    let box = $("#tenant-toast");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "tenant-toast";
+      document.body.appendChild(box);
+    }
+
+    box.textContent = message;
+    box.className = `tenant-toast ${type} show`;
+
+    setTimeout(() => box.classList.remove("show"), 4000);
+  };
+
+  function injectStyles() {
+    if ($("#tenant-portal-styles")) return;
+
+    const style = document.createElement("style");
+    style.id = "tenant-portal-styles";
+
+    style.textContent = `
+      #tenant-portal {
+        min-height: 100vh;
+        background: #f4f6fb;
+        color: #17233b;
+        font-family: Inter, Arial, sans-serif;
+        padding-bottom: 40px;
+      }
+
+      #tenant-portal * { box-sizing: border-box; }
+
+      .tp-topbar {
+        background: #101d35;
+        color: white;
+        padding: 18px 22px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .tp-brand { font-size: 21px; font-weight: 800; }
+      .tp-brand span { color: #69a8ff; }
+
+      .tp-user {
+        font-size: 13px;
+        color: #d8e2f2;
+      }
+
+      .tp-container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 24px 18px;
+      }
+
+      .tp-welcome {
+        background: linear-gradient(120deg, #172c50, #245b91);
+        color: white;
+        border-radius: 18px;
+        padding: 26px;
+        margin-bottom: 22px;
+      }
+
+      .tp-welcome h1 {
+        font-size: 25px;
+        margin: 0 0 8px;
+      }
+
+      .tp-welcome p {
+        color: #dbeafe;
+        margin: 0;
+        font-size: 14px;
+      }
+
+      .tp-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 22px;
+      }
+
+      .tp-card {
+        background: white;
+        border: 1px solid #e7ebf2;
+        border-radius: 15px;
+        padding: 18px;
+        box-shadow: 0 3px 12px rgba(20, 40, 75, .035);
+        min-width: 0;
+      }
+
+      .tp-stat-label {
+        color: #718096;
+        font-size: 12px;
+        margin-bottom: 10px;
+      }
+
+      .tp-stat-value {
+        font-size: 21px;
+        font-weight: 800;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-nav {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 5px 0 14px;
+        margin-bottom: 12px;
+      }
+
+      .tp-nav button {
+        border: 1px solid #dce3ed;
+        background: white;
+        color: #42516a;
+        padding: 11px 15px;
+        border-radius: 10px;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .tp-nav button.active {
+        background: #17365f;
+        color: white;
+        border-color: #17365f;
+      }
+
+      .tp-section-title {
+        font-size: 19px;
+        font-weight: 800;
+        margin: 4px 0 16px;
+      }
+
+      .tp-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 15px;
+      }
+
+      .tp-field-label {
+        font-size: 12px;
+        color: #718096;
+        margin-bottom: 5px;
+      }
+
+      .tp-field-value {
+        font-size: 14px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-field { margin-bottom: 17px; }
+
+      .tp-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+      }
+
+      .tp-table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 600px;
+        font-size: 13px;
+      }
+
+      .tp-table th, .tp-table td {
+        padding: 13px 12px;
+        border-bottom: 1px solid #edf0f5;
+        text-align: left;
+      }
+
+      .tp-table th {
+        color: #68758a;
+        font-size: 11px;
+        text-transform: uppercase;
+        background: #f8fafd;
+      }
+
+      .tp-status {
+        display: inline-block;
+        border-radius: 30px;
+        padding: 5px 9px;
+        font-size: 11px;
+        font-weight: 800;
+        background: #edf2f7;
+        color: #475569;
+      }
+
+      .tp-status.active, .tp-status.approved, .tp-status.paid {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      .tp-status.pending, .tp-status.submitted, .tp-status.awaiting_signature {
+        background: #fef3c7;
+        color: #92400e;
+      }
+
+      .tp-status.rejected, .tp-status.overdue {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      .tp-button {
+        border: 0;
+        border-radius: 9px;
+        padding: 11px 15px;
+        background: #1d4e89;
+        color: white;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .tp-button.secondary {
+        background: #e8eef7;
+        color: #17365f;
+      }
+
+      .tp-button:disabled {
+        opacity: .55;
+        cursor: not-allowed;
+      }
+
+      .tp-input, .tp-select, .tp-textarea {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #dce3ed;
+        border-radius: 9px;
+        font: inherit;
+        font-size: 14px;
+        background: white;
+        margin: 6px 0 14px;
+      }
+
+      .tp-textarea { min-height: 110px; resize: vertical; }
+
+      .tp-form label {
+        display: block;
+        font-size: 13px;
+        font-weight: 700;
+        color: #42516a;
+      }
+
+      .tp-empty {
+        text-align: center;
+        padding: 28px 15px;
+        color: #718096;
+        font-size: 14px;
+      }
+
+      .tp-notice {
+        background: #eff6ff;
+        border: 1px solid #dbeafe;
+        border-radius: 11px;
+        padding: 13px;
+        color: #1e40af;
+        font-size: 13px;
+        margin-bottom: 15px;
+      }
+
+      .tp-toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translate(-50%, 20px);
+        background: #17233b;
+        color: white;
+        padding: 13px 18px;
+        border-radius: 10px;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 99999;
+        transition: .2s;
+        max-width: 90%;
+        font-size: 13px;
+      }
+
+      .tp-toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      .tp-toast.error { background: #991b1b; }
+      .tp-toast.success { background: #166534; }
+
+      @media(max-width: 800px) {
+        .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+
+      @media(max-width: 560px) {
+        .tp-container { padding: 16px 12px; }
+        .tp-welcome { padding: 21px; }
+        .tp-welcome h1 { font-size: 21px; }
+        .tp-grid { grid-template-columns: 1fr; }
+        .tp-stat-value { font-size: 18px; }
+        .tp-card { padding: 15px; }
+      }
+    `;
+
+    document.head.appendChild(style);
+  }
+
+  async function loadTenantData() {
+    const { data: tenantData, error: tenantError } = await db
+      .from("tenants")
+      .select("*")
+      .eq("profile_id", user.id)
+      .maybeSingle();
+
+    if (tenantError) throw tenantError;
+    if (!tenantData) {
+      throw new Error("Your tenant profile could not be found. Please contact your estate administrator.");
+    }
+
+    tenant = tenantData;
+
+    const { data: tenancyData, error: tenancyError } = await db
+      .from("tenancies")
+      .select("*")
+      .eq("tenant_id", tenant.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (tenancyError) throw tenancyError;
+    tenancy = tenancyData;
+
+    if (!tenancy) {
+      charges = [];
+      payments = [];
+      maintenance = [];
+      return;
+    }
+
+    const results = await Promise.all([
+      db.from("property_units")
+        .select("*")
+        .eq("id", tenancy.unit_id)
+        .maybeSingle(),
+
+      db.from("rent_charges")
+        .select("*")
+        .eq("tenancy_id", tenancy.id)
+        .order("due_date", { ascending: false }),
+
+      db.from("payments")
+        .select("*")
+        .eq("tenancy_id", tenancy.id)
+        .order("payment_date", { ascending: false }),
+
+      db.from("maintenance_requests")
+        .select("*")
+        .eq("unit_id", tenancy.unit_id)
+        .eq("reported_by", user.id)
+        .order("created_at", { ascending: false })
+    ]);
+
+    const unitResult = results[0];
+    if (unitResult.error) throw unitResult.error;
+    unit = unitResult.data;
+
+    charges = results[1].data || [];
+    if (results[1].error) console.warn("Charges:", results[1].error);
+
+    payments = results[2].data || [];
+    if (results[2].error) console.warn("Payments:", results[2].error);
+
+    maintenance = results[3].data || [];
+    if (results[3].error) console.warn("Maintenance:", results[3].error);
+
+    property = null;
+    estate = null;
+
+    if (unit?.property_id) {
+      const { data, error } = await db
+        .from("properties")
+        .select("*")
+        .eq("id", unit.property_id)
+        .maybeSingle();
+
+      if (!error) property = data;
+    }
+
+    if (property?.estate_id) {
+      const { data, error } = await db
+        .from("estates")
+        .select("*")
+        .eq("id", property.estate_id)
+        .maybeSingle();
+
+      if (!error) estate = data;
+    }
+  }
+
+  function outstandingBalance() {
+    return charges.reduce((total, charge) => {
+      const due = Number(charge.amount_due || 0);
+      const paid = Number(charge.amount_paid || 0);
+      return total + Math.max(0, due - paid);
+    }, 0);
+  }
+
+  function currency() {
+    return tenancy?.currency_code || "NGN";
+  }
+
+  function statusBadge(value) {
+    const status = String(value || "unknown").toLowerCase();
+    return `<span class="tp-status ${escapeHTML(status)}">${escapeHTML(
+      status.replaceAll("_", " ")
+    )}</span>`;
+  }
+
+  function field(label, value) {
+    return `
+      <div class="tp-field">
+        <div class="tp-field-label">${escapeHTML(label)}</div>
+        <div class="tp-field-value">${escapeHTML(value || "Not provided")}</div>
+      </div>`;
+  }
+
+  function renderShell() {
+    injectStyles();
+
+    let root = $("#tenant-portal");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "tenant-portal";
+      document.body.appendChild(root);
+    }
+
+    const name = tenant?.full_name || user.email || "Tenant";
+
+    root.innerHTML = `
+      <header class="tp-topbar">
+        <div class="tp-brand">ESTATE<span>PRO</span></div>
+        <div class="tp-user">
+          ${escapeHTML(name)}
+          <button class="tp-button secondary" id="tp-logout" style="margin-left:10px;padding:8px 12px">
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <main class="tp-container">
+        <section class="tp-welcome">
+          <h1>Welcome, ${escapeHTML(name.split(" ")[0])}</h1>
+          <p>Your personal home for apartment information, rent, payments and maintenance.</p>
+        </section>
+
+        <div id="tp-content"></div>
+      </main>
+    `;
+
+    $("#tp-logout").addEventListener("click", async () => {
+      await db.auth.signOut();
+      window.location.reload();
+    });
+  }
+
+  function renderNavigation() {
+    const tabs = [
+      ["overview", "My Dashboard"],
+      ["apartment", "My Apartment"],
+      ["rent", "Rent & Charges"],
+      ["agreement", "Lease Agreement"],
+      ["maintenance", "Maintenance"],
+      ["profile", "My Profile"]
+    ];
+
+    return `
+      <nav class="tp-nav">
+        ${tabs.map(([id, label]) => `
+          <button data-tab="${id}" class="${activeTab === id ? "active" : ""}">
+            ${label}
+          </button>
+        `).join("")}
+      </nav>
+    `;
+  }
+
+  function renderOverview() {
+    if (!tenancy) {
+      return `
+        <div class="tp-card">
+          <h2 class="tp-section-title">No tenancy found</h2>
+          <p>Your tenant profile exists, but no apartment tenancy is currently linked to it.</p>
+          <p>Please contact your estate administrator.</p>
+        </div>`;
+    }
+
+    const balance = outstandingBalance();
+    const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+    return `
+      <div class="tp-stats">
+        <div class="tp-card">
+          <div class="tp-stat-label">Monthly Rent</div>
+          <div class="tp-stat-value">${money(tenancy.monthly_rent, currency())}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Outstanding Balance</div>
+          <div class="tp-stat-value">${money(balance, currency())}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Payments Recorded</div>
+          <div class="tp-stat-value">${money(totalPaid, currency())}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Tenancy Status</div>
+          <div class="tp-stat-value">${statusBadge(tenancy.status)}</div>
+        </div>
+      </div>
+
+      <div class="tp-grid">
+        <div class="tp-card">
+          <h2 class="tp-section-title">My Apartment</h2>
+          ${field("Estate", estate?.name)}
+          ${field("Property", property?.property_name)}
+          ${field("Unit", unit?.unit_code)}
+          ${field("Estate Address", estate?.address_line1)}
+          <button class="tp-button" data-go="apartment">View Apartment Details</button>
+        </div>
+
+        <div class="tp-card">
+          <h2 class="tp-section-title">My Lease</h2>
+          ${field("Tenancy Start", date(tenancy.start_date))}
+          ${field("Tenancy End", date(tenancy.end_date))}
+          ${field("Agreement Status", tenancy.agreement_status)}
+          ${field("Monthly Rent", money(tenancy.monthly_rent, currency()))}
+          <button class="tp-button" data-go="agreement">View Lease Agreement</button>
+        </div>
+      </div>
+
+      <div class="tp-card" style="margin-top:15px">
+        <h2 class="tp-section-title">Recent Payments</h2>
+        ${payments.length ? paymentTable(payments.slice(0, 5)) : '<div class="tp-empty">No payment records found yet.</div>'}
+        <button class="tp-button secondary" data-go="rent">View All Rent & Payments</button>
+      </div>
+
+      <div class="tp-card" style="margin-top:15px">
+        <h2 class="tp-section-title">Recent Maintenance Requests</h2>
+        ${maintenance.length ? maintenanceTable(maintenance.slice(0, 4)) : '<div class="tp-empty">You have not submitted any maintenance requests.</div>'}
+        <button class="tp-button secondary" data-go="maintenance">Open Maintenance</button>
+      </div>
+    `;
+  }
+
+  function renderApartment() {
+    return `
+      <div class="tp-card">
+        <h2 class="tp-section-title">My Apartment Details</h2>
+        <div class="tp-grid">
+          ${field("Estate Name", estate?.name)}
+          ${field("Estate Code", estate?.estate_code)}
+          ${field("Estate Address", estate?.address_line1)}
+          ${field("City", estate?.city)}
+          ${field("State", estate?.state)}
+          ${field("Country", estate?.country)}
+          ${field("Property Name", property?.property_name)}
+          ${field("Property Type", property?.property_type)}
+          ${field("Unit Number", unit?.unit_code)}
+          ${field("Unit Type", unit?.unit_type)}
+          ${field("Bedrooms", unit?.bedrooms)}
+          ${field("Bathrooms", unit?.bathrooms)}
+          ${field("Floor", unit?.floor_label)}
+          ${field("Size (sqm)", unit?.size_sqm)}
+          ${field("Monthly Rent", money(tenancy?.monthly_rent, currency()))}
+          ${field("Tenancy Status", tenancy?.status)}
+          ${field("Start Date", date(tenancy?.start_date))}
+          ${field("End Date", date(tenancy?.end_date))}
+        </div>
+      </div>`;
+  }
+
+  function paymentTable(rows) {
+    return `
+      <div class="tp-table-wrap">
+        <table class="tp-table">
+          <thead>
+            <tr>
+              <th>Receipt</th>
+              <th>Date</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(p => `
+              <tr>
+                <td>${escapeHTML(p.receipt_number || "—")}</td>
+                <td>${date(p.payment_date)}</td>
+                <td>${money(p.amount, p.currency_code || currency())}</td>
+                <td>${escapeHTML(p.payment_method || "—")}</td>
+                <td>${statusBadge(p.status)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function chargeTable(rows) {
+    return `
+      <div class="tp-table-wrap">
+        <table class="tp-table">
+          <thead>
+            <tr>
+              <th>Charge</th>
+              <th>Description</th>
+              <th>Due Date</th>
+              <th>Amount Due</th>
+              <th>Paid</th>
+              <th>Balance</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(c => {
+              const due = Number(c.amount_due || 0);
+              const paid = Number(c.amount_paid || 0);
+              return `
+                <tr>
+                  <td>${escapeHTML(c.charge_type || "Charge")}</td>
+                  <td>${escapeHTML(c.description || "—")}</td>
+                  <td>${date(c.due_date)}</td>
+                  <td>${money(due, c.currency_code || currency())}</td>
+                  <td>${money(paid, c.currency_code || currency())}</td>
+                  <td>${money(Math.max(0, due - paid), c.currency_code || currency())}</td>
+                  <td>${statusBadge(c.status)}</td>
+                </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderRent() {
+    return `
+      <div class="tp-stats">
+        <div class="tp-card">
+          <div class="tp-stat-label">Monthly Rent</div>
+          <div class="tp-stat-value">${money(tenancy?.monthly_rent, currency())}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Outstanding Charges</div>
+          <div class="tp-stat-value">${money(outstandingBalance(), currency())}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Total Payments</div>
+          <div class="tp-stat-value">${money(
+            payments.reduce((sum, p) => sum + Number(p.amount || 0), 0),
+            currency()
+          )}</div>
+        </div>
+        <div class="tp-card">
+          <div class="tp-stat-label">Payment Records</div>
+          <div class="tp-stat-value">${payments.length}</div>
+        </div>
+      </div>
+
+      <div class="tp-card" style="margin-bottom:15px">
+        <h2 class="tp-section-title">Rent and Other Charges</h2>
+        ${charges.length ? chargeTable(charges) : '<div class="tp-empty">No rent or charge records are available yet.</div>'}
+      </div>
+
+      <div class="tp-card">
+        <h2 class="tp-section-title">Payment History and Receipts</h2>
+        ${payments.length ? paymentTable(payments) : '<div class="tp-empty">No payments have been recorded yet.</div>'}
+      </div>
+    `;
+  }
+
+  function renderAgreement() {
+    if (!tenancy) return '<div class="tp-card">No tenancy record found.</div>';
+
+    const status = tenancy.agreement_status || "not_started";
+    const draft = tenancy.agreement_draft_text || "";
+
+    return `
+      <div class="tp-card">
+        <h2 class="tp-section-title">My Lease Agreement</h2>
+        <div class="tp-notice">
+          Upload your signed lease agreement here. Your estate administrator will review it and update its approval status.
+        </div>
+
+        <div class="tp-grid">
+          ${field("Agreement Status", status)}
+          ${field("Submitted On", date(tenancy.agreement_submitted_at))}
+          ${field("Tenancy Start", date(tenancy.start_date))}
+          ${field("Tenancy End", date(tenancy.end_date))}
+        </div>
+
+        ${tenancy.agreement_rejection_reason ? `
+          <div class="tp-notice" style="background:#fff1f2;color:#9f1239;border-color:#fecdd3">
+            <strong>Administrator's feedback:</strong><br>
+            ${escapeHTML(tenancy.agreement_rejection_reason)}
+          </div>` : ""}
+
+        ${draft ? `
+          <div class="tp-field">
+            <div class="tp-field-label">Agreement prepared by management</div>
+            <div style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;padding:16px;border-radius:10px;max-height:350px;overflow:auto;font-size:13px">${escapeHTML(draft)}</div>
+          </div>` : `
+          <p>No agreement draft has been made available yet. Please contact management.</p>
+        `}
+
+        ${tenancy.signed_agreement_url ? `
+          <button class="tp-button secondary" id="tp-view-signed">View Uploaded Signed Agreement</button>
+        ` : ""}
+
+        <form id="tp-agreement-form" class="tp-form" style="margin-top:22px">
+          <label for="tp-agreement-file">Upload signed lease agreement (PDF or image)</label>
+          <input class="tp-input" id="tp-agreement-file" type="file" accept=".pdf,.png,.jpg,.jpeg" required>
+          <button class="tp-button" id="tp-agreement-submit" type="submit">Upload Signed Agreement</button>
+        </form>
+      </div>`;
+  }
+
+  function maintenanceTable(rows) {
+    return `
+      <div class="tp-table-wrap">
+        <table class="tp-table">
+          <thead>
+            <tr>
+              <th>Request</th>
+              <th>Category</th>
+              <th>Date</th>
+              <th>Priority</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr>
+                <td>${escapeHTML(r.title || "Maintenance request")}</td>
+                <td>${escapeHTML(r.category || "—")}</td>
+                <td>${date(r.created_at)}</td>
+                <td>${escapeHTML(r.priority || "Normal")}</td>
+                <td>${statusBadge(r.status)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderMaintenance() {
+    return `
+      <div class="tp-card" style="margin-bottom:15px">
+        <h2 class="tp-section-title">Submit a Maintenance Request</h2>
+        ${tenancy?.status !== "active" ? `
+          <div class="tp-notice">Your tenancy must be active before you can submit a maintenance request. Please contact management.</div>
+        ` : `
+          <form id="tp-maintenance-form" class="tp-form">
+            <label>Request Title</label>
+            <input class="tp-input" name="title" required maxlength="150" placeholder="e.g. Leaking kitchen tap">
+
+            <label>Category</label>
+            <select class="tp-select" name="category" required>
+              <option value="">Select category</option>
+              <option value="Plumbing">Plumbing</option>
+              <option value="Electrical">Electrical</option>
+              <option value="Building">Building / Structural</option>
+              <option value="Security">Security</option>
+              <option value="Cleaning">Cleaning</option>
+              <option value="Other">Other</option>
+            </select>
+
+            <label>Priority</label>
+            <select class="tp-select" name="priority">
+              <option value="Normal">Normal</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+
+            <label>Describe the problem</label>
+            <textarea class="tp-textarea" name="description" required placeholder="Explain what happened and where..."></textarea>
+
+            <button class="tp-button" type="submit">Submit Maintenance Request</button>
+          </form>
+        `}
+      </div>
+
+      <div class="tp-card">
+        <h2 class="tp-section-title">My Maintenance Requests</h2>
+        ${maintenance.length ? maintenanceTable(maintenance) : '<div class="tp-empty">No maintenance requests submitted yet.</div>'}
+      </div>
+    `;
+  }
+
+  function renderProfile() {
+    return `
+      <div class="tp-card">
+        <h2 class="tp-section-title">My Personal Information</h2>
+        <div class="tp-grid">
+          ${field("Full Name", tenant?.full_name)}
+          ${field("Email Address", tenant?.email || user.email)}
+          ${field("Phone Number", tenant?.phone)}
+          ${field("Date of Birth", date(tenant?.date_of_birth))}
+          ${field("Address", tenant?.address)}
+          ${field("Emergency Contact", tenant?.emergency_contact_name)}
+          ${field("Emergency Contact Phone", tenant?.emergency_contact_phone)}
+          ${field("Tenant Account Status", tenant?.status)}
+        </div>
+        <div class="tp-notice">
+          To update your personal information, please contact your estate administrator.
+        </div>
+      </div>`;
+  }
+
+  function render() {
+    const content = $("#tp-content");
+    if (!content) return;
+
+    let page = "";
+
+    if (!tenancy && activeTab !== "profile") {
+      page = `
+        <div class="tp-card">
+          <h2 class="tp-section-title">Your tenancy has not been set up</h2>
+          <p>Your tenant account is available, but management has not linked an apartment to your profile yet.</p>
+          <p>Please contact your estate administrator.</p>
+        </div>`;
+    } else {
+      switch (activeTab) {
+        case "overview": page = renderOverview(); break;
+        case "apartment": page = renderApartment(); break;
+        case "rent": page = renderRent(); break;
+        case "agreement": page = renderAgreement(); break;
+        case "maintenance": page = renderMaintenance(); break;
+        case "profile": page = renderProfile(); break;
+        default: page = renderOverview();
+      }
+    }
+
+    content.innerHTML = renderNavigation() + page;
+    bindPageEvents();
+  }
+
+  function bindPageEvents() {
+    $("#tp-content").querySelectorAll("[data-tab]").forEach(button => {
+      button.addEventListener("click", () => {
+        activeTab = button.dataset.tab;
+        render();
+      });
+    });
+
+    $("#tp-content").querySelectorAll("[data-go]").forEach(button => {
+      button.addEventListener("click", () => {
+        activeTab = button.dataset.go;
+        render();
+      });
+    });
+
+    $("#tp-agreement-form")?.addEventListener("submit", uploadAgreement);
+    $("#tp-view-signed")?.addEventListener("click", viewSignedAgreement);
+    $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
+  }
+
+  async function uploadAgreement(event) {
+    event.preventDefault();
+
+    const fileInput = $("#tp-agreement-file");
+    const file = fileInput?.files?.[0];
+
+    if (!file || !tenancy) return;
+
+    const allowed = ["application/pdf", "image/png", "image/jpeg"];
+    if (!allowed.includes(file.type)) {
+      notify("Please upload a PDF, PNG or JPG file.", "error");
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      notify("The file must not exceed 15 MB.", "error");
+      return;
+    }
+
+    const button = $("#tp-agreement-submit");
+    button.disabled = true;
+    button.textContent = "Uploading...";
+
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${tenancy.organization_id}/${tenancy.id}/${Date.now()}_${safeName}`;
+
+      const { error: uploadError } = await db.storage
+        .from("tenancy-agreements")
+        .upload(path, file, {
+          cacheControl: "3600",
+          upsert: false
+        });
+
+      if (uploadError) throw uploadError;
+
+      const { error: rpcError } = await db.rpc(
+        "tenant_submit_signed_agreement",
+        {
+          p_tenancy_id: tenancy.id,
+          p_storage_path: path
+        }
+      );
+
+      if (rpcError) {
+        throw new Error(
+          "The file uploaded, but the agreement status could not be submitted. Please contact management. Details: " +
+          rpcError.message
+        );
+      }
+
+      notify("Signed agreement submitted successfully.", "success");
+      await loadTenantData();
+      activeTab = "agreement";
+      render();
+
+    } catch (error) {
+      console.error("Agreement upload:", error);
+      notify(error.message || "Could not upload agreement.", "error");
+    } finally {
+      const currentButton = $("#tp-agreement-submit");
+      if (currentButton) {
+        currentButton.disabled = false;
+        currentButton.textContent = "Upload Signed Agreement";
+      }
+    }
+  }
+
+  async function viewSignedAgreement() {
+    if (!tenancy?.signed_agreement_url) return;
+
+    try {
+      const { data, error } = await db.storage
+        .from("tenancy-agreements")
+        .createSignedUrl(tenancy.signed_agreement_url, 300);
+
+      if (error) throw error;
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error(error);
+      notify("Unable to open the uploaded agreement.", "error");
+    }
+  }
+
+  async function submitMaintenance(event) {
+    event.preventDefault();
+
+    if (!tenancy || tenancy.status !== "active") {
+      notify("Your tenancy must be active to submit a request.", "error");
+      return;
+    }
+
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+
+    const payload = {
+      organization_id: tenancy.organization_id,
+      estate_id: property?.estate_id || null,
+      property_id: unit?.property_id || null,
+      unit_id: tenancy.unit_id,
+      title: String(formData.get("title") || "").trim(),
+      category: String(formData.get("category") || ""),
+      priority: String(formData.get("priority") || "Normal"),
+      description: String(formData.get("description") || "").trim(),
+      status: "Pending",
+      reported_by: user.id,
+      created_by: user.id
+    };
+
+    if (!payload.title || !payload.description || !payload.category) {
+      notify("Please complete all required fields.", "error");
+      return;
+    }
+
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = "Submitting...";
+
+    try {
+      const { error } = await db
+        .from("maintenance_requests")
+        .insert(payload);
+
+      if (error) throw error;
+
+      notify("Maintenance request submitted successfully.", "success");
+      await loadTenantData();
+      activeTab = "maintenance";
+      render();
+
+    } catch (error) {
+      console.error("Maintenance submission:", error);
+      notify(error.message || "Could not submit maintenance request.", "error");
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = "Submit Maintenance Request";
+      }
+    }
+  }
+
+  async function init(authUser) {
+    if (!db) {
+      console.error("EstatePro: Supabase client unavailable.");
+      return;
+    }
+
+    user = authUser;
+
+    if (!user) {
+      const { data, error } = await db.auth.getUser();
+      if (error) throw error;
+      user = data.user;
+    }
+
+    if (!user) throw new Error("Please sign in to access your tenant portal.");
+
+    loading = true;
+
+    try {
+      await loadTenantData();
+      renderShell();
+      render();
+    } catch (error) {
+      console.error("Tenant portal:", error);
+      injectStyles();
+
+      let root = $("#tenant-portal");
+      if (!root) {
+        root = document.createElement("div");
+        root.id = "tenant-portal";
+        document.body.appendChild(root);
+      }
+
+      root.innerHTML = `
+        <div class="tp-container">
+          <div class="tp-card">
+            <h2>Unable to load your tenant portal</h2>
+            <p>${escapeHTML(error.message || "An unexpected error occurred.")}</p>
+            <button class="tp-button" id="tp-retry">Try Again</button>
+          </div>
+        </div>`;
+
+      $("#tp-retry")?.addEventListener("click", () => init(user));
+    } finally {
+      loading = false;
+    }
+  }
+
+  function destroy() {
+    $("#tenant-portal")?.remove();
+    user = null;
+    tenant = null;
+    tenancy = null;
+    unit = null;
+    property = null;
+    estate = null;
+    charges = [];
+    payments = [];
+    maintenance = [];
+    activeTab = "overview";
+  }
+
+  window.estateProInitTenantPortal = init;
+  window.estateProDestroyTenantPortal = destroy;
+
+})();
