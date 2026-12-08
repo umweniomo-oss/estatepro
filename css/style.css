@@ -64,3 +64,110 @@
     margin-left: auto;
   }
 }
+/* =====================================================
+   ESTATEPRO — ADMIN TOOLS DROPDOWN
+   ===================================================== */
+
+.ep-tools {
+  position: relative;
+  display: none;
+  flex: 0 0 auto;
+}
+
+.ep-tools.has-items {
+  display: block;
+}
+
+.ep-tools-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #dfe5ec;
+  border-radius: 9px;
+  background: #f7f9fc;
+  color: #263750;
+  font: 700 11px 'DM Sans', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: .2s ease;
+}
+
+.ep-tools-toggle:hover {
+  background: #edf1f6;
+  border-color: #cbd4e0;
+}
+
+.ep-tools-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.ep-tools-chevron {
+  color: #8793a3;
+  font-size: 14px;
+}
+
+.ep-tools-items {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 1000;
+  min-width: 205px;
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid #e6ebf1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgba(20, 37, 65, .13);
+}
+
+.ep-tools-items[hidden] {
+  display: none !important;
+}
+
+.ep-tools-items > button {
+  display: block;
+  width: 100%;
+  margin: 0 !important;
+  padding: 11px 12px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #263750 !important;
+  font: 600 12px 'DM Sans', sans-serif !important;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.ep-tools-items > button:hover {
+  background: #f2f5f9 !important;
+}
+
+.ep-tools-items > button:focus-visible,
+.ep-tools-toggle:focus-visible {
+  outline: 2px solid #c9a96b;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .ep-tools {
+    margin-left: 0;
+  }
+
+  .ep-tools-toggle {
+    min-height: 34px;
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+
+  .ep-tools-items {
+    right: 0;
+    min-width: 190px;
+  }
+}
