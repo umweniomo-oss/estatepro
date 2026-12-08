@@ -1,8 +1,9 @@
 
 /* =====================================================
    ESTATEPRO — PROPERTY & UNIT MANAGEMENT
-   Corrected version — company workspace detection,
-   dynamic company switching, property and unit editing
+   Updated version — company workspace detection,
+   dynamic company switching, property and unit editing,
+   unit map coordinates support
    ===================================================== */
 
 (() => {
@@ -176,6 +177,26 @@
       line-height:1.6;
     }
 
+    .pm-map-link {
+      display:inline-block;
+      margin-top:7px;
+      color:#1769aa;
+      font-size:12px;
+      font-weight:800;
+      text-decoration:none;
+    }
+
+    .pm-map-link:hover {
+      text-decoration:underline;
+    }
+
+    .pm-coordinate-note {
+      margin-top:4px;
+      color:#718096;
+      font-size:11px;
+      line-height:1.5;
+    }
+
     @media(max-width:600px) {
       .pm-grid { grid-template-columns:1fr; }
       .pm-field.full { grid-column:auto; }
@@ -328,6 +349,28 @@
             </select>
           </div>
 
+          <div class="pm-field full">
+            <label>Unit Map Coordinates</label>
+            <p class="pm-coordinate-note">
+              Enter the actual latitude and longitude of this
+              individual unit if available. Both fields must be
+              supplied together. These coordinates will be used
+              to locate the unit on the EstatePro maps.
+            </p>
+          </div>
+
+          <div class="pm-field">
+            <label for="pmUnitLat">Unit Latitude</label>
+            <input id="pmUnitLat" type="number" step="any"
+              placeholder="e.g. 6.5244">
+          </div>
+
+          <div class="pm-field">
+            <label for="pmUnitLng">Unit Longitude</label>
+            <input id="pmUnitLng" type="number" step="any"
+              placeholder="e.g. 3.3792">
+          </div>
+
         </div>
 
         <button class="pm-btn" id="pmSaveUnit" type="submit">
@@ -434,6 +477,22 @@
       estate.state,
       estate.country
     ].filter(Boolean).join(", ");
+  }
+
+  function validateCoordinates(lat, lng) {
+    if ((lat === null) !== (lng === null)) {
+      throw new Error(
+        "Enter both latitude and longitude or leave both empty."
+      );
+    }
+
+    if (lat !== null && (lat < -90 || lat > 90)) {
+      throw new Error("Latitude must be between -90 and 90.");
+    }
+
+    if (lng !== null && (lng < -180 || lng > 180)) {
+      throw new Error("Longitude must be between -180 and 180.");
+    }
   }
 
   /* ---------- ACCESS CHECK ---------- */
@@ -685,17 +744,7 @@
       const lat = numberOrNull($("#pmPropertyLat").value);
       const lng = numberOrNull($("#pmPropertyLng").value);
 
-      if ((lat === null) !== (lng === null)) {
-        throw new Error("Enter both coordinates or leave both empty.");
-      }
-
-      if (lat !== null && (lat < -90 || lat > 90)) {
-        throw new Error("Latitude must be between -90 and 90.");
-      }
-
-      if (lng !== null && (lng < -180 || lng > 180)) {
-        throw new Error("Longitude must be between -180 and 180.");
-      }
+      validateCoordinates(lat, lng);
 
       const record = {
         estate_id: $("#pmEstate").value,
@@ -816,7 +865,9 @@
         size_sqm,
         monthly_rent,
         currency_code,
-        status
+        status,
+        latitude,
+        longitude
       `)
       .eq("property_id", activePropertyId)
       .order("unit_code");
@@ -870,6 +921,44 @@
         estate ? addressOf(estate) : ""
       ].filter(Boolean).join(", ");
 
+      const coordinates = document.createElement("span");
+      coordinates.className = "pm-muted";
+
+      if (unit.latitude != null && unit.longitude != null) {
+        coordinates.textContent =
+          "Map coordinates: " +
+          Number(unit.latitude).toFixed(6) + ", " +
+          Number(unit.longitude).toFixed(6);
+
+        const mapLink = document.createElement("a");
+        mapLink.className = "pm-map-link";
+        mapLink.href =
+          "https://www.google.com/maps?q=" +
+          encodeURIComponent(unit.latitude + "," + unit.longitude);
+        mapLink.target = "_blank";
+        mapLink.rel = "noopener noreferrer";
+        mapLink.textContent = "View unit on Google Maps";
+
+        card.append(
+          title,
+          info,
+          rent,
+          address,
+          coordinates,
+          mapLink
+        );
+      } else {
+        coordinates.textContent = "Map coordinates not added";
+
+        card.append(
+          title,
+          info,
+          rent,
+          address,
+          coordinates
+        );
+      }
+
       const status = document.createElement("span");
       status.className = "pm-tag";
       status.textContent = unit.status || "vacant";
@@ -880,7 +969,7 @@
       edit.textContent = "Edit Unit";
       edit.addEventListener("click", () => editUnit(unit));
 
-      card.append(title, info, rent, address, status, edit);
+      card.append(status, edit);
       list.appendChild(card);
     });
   }
@@ -911,6 +1000,9 @@
     $("#pmRent").value = unit.monthly_rent ?? "";
     $("#pmUnitStatus").value = unit.status || "vacant";
 
+    $("#pmUnitLat").value = unit.latitude ?? "";
+    $("#pmUnitLng").value = unit.longitude ?? "";
+
     $("#pmUnitTitle").textContent = "Edit Unit";
     $("#pmSaveUnit").textContent = "Update Unit";
     $("#pmCancelUnit").hidden = false;
@@ -934,6 +1026,11 @@
         throw new Error("Select a property before adding a unit.");
       }
 
+      const lat = numberOrNull($("#pmUnitLat").value);
+      const lng = numberOrNull($("#pmUnitLng").value);
+
+      validateCoordinates(lat, lng);
+
       const record = {
         property_id: activePropertyId,
         unit_code: $("#pmUnitCode").value.trim(),
@@ -944,7 +1041,9 @@
         size_sqm: numberOrNull($("#pmSize").value),
         monthly_rent: numberOrNull($("#pmRent").value),
         currency_code: "NGN",
-        status: $("#pmUnitStatus").value
+        status: $("#pmUnitStatus").value,
+        latitude: lat,
+        longitude: lng
       };
 
       if (!record.unit_code) {
