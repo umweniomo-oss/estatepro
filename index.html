@@ -113,6 +113,27 @@
             ♧<i></i>
           </button>
 
+          <!-- ADMIN TOOLS DROPDOWN -->
+          <div class="ep-tools" id="epToolsMenu">
+            <button
+              class="ep-tools-toggle"
+              id="epToolsToggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="epToolsItems"
+            >
+              <span class="ep-tools-icon">☰</span>
+              <span>Tools</span>
+              <span class="ep-tools-chevron">⌄</span>
+            </button>
+
+            <div
+              class="ep-tools-items"
+              id="epToolsItems"
+              hidden
+            ></div>
+          </div>
+
           <div class="top-user">
             <div class="avatar">FA</div>
             <div>
@@ -454,6 +475,9 @@
   <!-- LIVE OVERVIEW DASHBOARD -->
   <script src="js/overview-dashboard.js"></script>
 
+  <!-- ADMIN TOOLS MENU: LOAD BEFORE ADMIN TOOL BUTTONS -->
+  <script src="js/admin-tools-menu.js"></script>
+
   <script src="js/super-admin.js"></script>
 
   <script src="js/company-admin.js"></script>
@@ -475,10 +499,7 @@
   <script src="js/financial-reports.js"></script>
   <script src="js/maintenance-management.js"></script>
 
-
-<script src="js/tenant-portal.js"></script>
-
-
+  <script src="js/tenant-portal.js"></script>
 
 </body>
 </html>
