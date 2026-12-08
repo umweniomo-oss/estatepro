@@ -59,8 +59,9 @@
   panel.querySelector("#epEmailPreviewClose").addEventListener("click", close);
 
   function addButton() {
-    const actions = document.querySelector(".top-actions");
+    const actions = document.querySelector("#epToolsItems");
     if (!actions || document.getElementById("epEmailPreviewBtn")) return;
+
     const btn = document.createElement("button");
     btn.id = "epEmailPreviewBtn";
     btn.type = "button";
