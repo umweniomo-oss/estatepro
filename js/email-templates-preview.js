@@ -1,3 +1,4 @@
+
 /* =====================================================
    ESTATEPRO — EMAIL TEMPLATE PREVIEW
    PREVIEW ONLY — NO EMAILS SENT
@@ -138,7 +139,7 @@
   }
 
   function addButton() {
-    const actions = document.querySelector(".top-actions");
+    const actions = document.querySelector("#epToolsItems");
     if (!actions || document.getElementById("epTemplateBtn")) return;
 
     const button = document.createElement("button");
