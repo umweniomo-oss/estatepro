@@ -1,3 +1,4 @@
+
 /* =====================================================
    ESTATEPRO — PLATFORM SUPER ADMIN WORKSPACE
    ===================================================== */
@@ -870,7 +871,7 @@
     isSuperAdmin = !error && data?.role === "super_admin";
 
     if (isSuperAdmin) {
-      const topActions = document.querySelector(".top-actions");
+      const topActions = document.querySelector("#epToolsItems");
 
       if (topActions && !adminButton.isConnected) {
         topActions.appendChild(adminButton);
