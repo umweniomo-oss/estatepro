@@ -1,9 +1,8 @@
 
 /* =====================================================
    ESTATEPRO — PROPERTY & UNIT MANAGEMENT
-   Updated version — company workspace detection,
-   dynamic company switching, property and unit editing,
-   unit map coordinates support
+   Embedded interactive maps for properties and units
+   Company workspace detection and dynamic switching
    ===================================================== */
 
 (() => {
@@ -24,6 +23,11 @@
   let editingUnitId = null;
   let activePropertyId = null;
   let workspaceObserver = null;
+
+  let leafletPromise = null;
+  let propertyMapInstances = [];
+  let unitMapInstances = [];
+  let mapCounter = 0;
 
   /* ---------- STYLES ---------- */
 
@@ -177,21 +181,51 @@
       line-height:1.6;
     }
 
-    .pm-map-link {
-      display:inline-block;
-      margin-top:7px;
-      color:#1769aa;
-      font-size:12px;
-      font-weight:800;
-      text-decoration:none;
-    }
-
-    .pm-map-link:hover {
-      text-decoration:underline;
-    }
-
     .pm-coordinate-note {
-      margin-top:4px;
+      margin-top:7px;
+      color:#718096;
+      font-size:11px;
+      line-height:1.5;
+    }
+
+    /* EMBEDDED MAP PREVIEW */
+
+    .pm-map-heading {
+      display:block;
+      margin-top:12px;
+      margin-bottom:7px;
+      color:#46566d;
+      font-size:11px;
+      font-weight:800;
+    }
+
+    .pm-mini-map {
+      display:block;
+      width:100%;
+      height:165px;
+      margin-top:5px;
+      border:1px solid #dce2eb;
+      border-radius:10px;
+      overflow:hidden;
+      background:#edf2f8;
+      z-index:0;
+    }
+
+    .pm-mini-map .leaflet-control-attribution {
+      font-size:8px;
+    }
+
+    .pm-mini-map .leaflet-control-zoom a {
+      width:25px;
+      height:25px;
+      line-height:25px;
+    }
+
+    .pm-map-status {
+      padding:11px;
+      margin-top:9px;
+      border-radius:8px;
+      background:#f3f5f9;
       color:#718096;
       font-size:11px;
       line-height:1.5;
@@ -201,6 +235,7 @@
       .pm-grid { grid-template-columns:1fr; }
       .pm-field.full { grid-column:auto; }
       .pm-panel { padding:15px; }
+      .pm-mini-map { height:155px; }
     }
   `;
 
@@ -439,7 +474,7 @@
     });
   }
 
-  /* ---------- HELPERS ---------- */
+  /* ---------- GENERAL HELPERS ---------- */
 
   function feedback(id, message, type) {
     const el = $("#" + id);
@@ -492,6 +527,208 @@
 
     if (lng !== null && (lng < -180 || lng > 180)) {
       throw new Error("Longitude must be between -180 and 180.");
+    }
+  }
+
+  /* ---------- EMBEDDED MAP SYSTEM ---------- */
+
+  function loadLeaflet() {
+    if (window.L) {
+      return Promise.resolve(window.L);
+    }
+
+    if (leafletPromise) {
+      return leafletPromise;
+    }
+
+    leafletPromise = new Promise((resolve, reject) => {
+      let css = document.querySelector(
+        'link[href*="leaflet.css"]'
+      );
+
+      if (!css) {
+        css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href =
+          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+
+        document.head.appendChild(css);
+      }
+
+      const existingScript = document.querySelector(
+        'script[src*="leaflet.js"]'
+      );
+
+      if (existingScript) {
+        if (window.L) {
+          resolve(window.L);
+          return;
+        }
+
+        existingScript.addEventListener("load", () => {
+          if (window.L) resolve(window.L);
+          else reject(new Error("Leaflet did not initialise."));
+        }, { once: true });
+
+        existingScript.addEventListener("error", () => {
+          reject(new Error("Could not load the map library."));
+        }, { once: true });
+
+        return;
+      }
+
+      const script = document.createElement("script");
+      script.src =
+        "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      script.async = true;
+
+      script.onload = () => {
+        if (window.L) {
+          resolve(window.L);
+        } else {
+          reject(new Error("Leaflet did not initialise."));
+        }
+      };
+
+      script.onerror = () => {
+        reject(new Error("Could not load the map library."));
+      };
+
+      document.head.appendChild(script);
+    }).catch(error => {
+      leafletPromise = null;
+      throw error;
+    });
+
+    return leafletPromise;
+  }
+
+  function clearMapInstances(instances) {
+    instances.forEach(map => {
+      try {
+        map.remove();
+      } catch (error) {
+        console.warn("Map cleanup warning:", error);
+      }
+    });
+
+    instances.length = 0;
+  }
+
+  function appendMapPreview(card, lat, lng, label, instances) {
+    const heading = document.createElement("span");
+    heading.className = "pm-map-heading";
+    heading.textContent = "Location Map";
+
+    card.appendChild(heading);
+
+    if (lat == null || lng == null) {
+      const note = document.createElement("div");
+      note.className = "pm-map-status";
+      note.textContent =
+        "Map coordinates have not been added for this location.";
+
+      card.appendChild(note);
+      return;
+    }
+
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      const note = document.createElement("div");
+      note.className = "pm-map-status";
+      note.textContent =
+        "The saved map coordinates are invalid. Edit this record to correct them.";
+
+      card.appendChild(note);
+      return;
+    }
+
+    const mapElement = document.createElement("div");
+
+    mapElement.className = "pm-mini-map";
+    mapElement.id = "pmMiniMap" + (++mapCounter);
+    mapElement.setAttribute("role", "img");
+    mapElement.setAttribute(
+      "aria-label",
+      "Map showing the location of " + label
+    );
+
+    card.appendChild(mapElement);
+
+    const coordinates = document.createElement("span");
+    coordinates.className = "pm-coordinate-note";
+    coordinates.textContent =
+      latitude.toFixed(6) + ", " + longitude.toFixed(6);
+
+    card.appendChild(coordinates);
+
+    initialiseMiniMap(
+      mapElement,
+      latitude,
+      longitude,
+      label,
+      instances
+    );
+  }
+
+  async function initialiseMiniMap(
+    mapElement,
+    latitude,
+    longitude,
+    label,
+    instances
+  ) {
+    try {
+      const L = await loadLeaflet();
+
+      if (!mapElement.isConnected) return;
+
+      const map = L.map(mapElement, {
+        scrollWheelZoom: false,
+        dragging: true,
+        zoomControl: true
+      }).setView([latitude, longitude], 16);
+
+      L.tileLayer(
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors"
+        }
+      ).addTo(map);
+
+      L.marker([latitude, longitude])
+        .addTo(map)
+        .bindPopup(label);
+
+      instances.push(map);
+
+      requestAnimationFrame(() => {
+        if (mapElement.isConnected) {
+          map.invalidateSize();
+        }
+      });
+
+    } catch (error) {
+      console.error("EstatePro map error:", error);
+
+      if (mapElement.isConnected) {
+        mapElement.textContent =
+          "Map could not be loaded. Check your internet connection.";
+        mapElement.style.padding = "15px";
+        mapElement.style.boxSizing = "border-box";
+        mapElement.style.color = "#718096";
+        mapElement.style.fontSize = "12px";
+      }
     }
   }
 
@@ -560,6 +797,9 @@
       estates = [];
       properties = [];
 
+      clearMapInstances(propertyMapInstances);
+      clearMapInstances(unitMapInstances);
+
       $("#pmEstate").innerHTML = "";
       $("#pmPropertyList").textContent =
         "No management company is available.";
@@ -604,6 +844,10 @@
 
     if (!estates.length) {
       properties = [];
+
+      clearMapInstances(propertyMapInstances);
+      clearMapInstances(unitMapInstances);
+
       $("#pmPropertyList").textContent =
         "Add an estate first before adding properties.";
 
@@ -619,6 +863,8 @@
   async function loadProperties() {
     const list = $("#pmPropertyList");
     const estateId = $("#pmEstate").value;
+
+    clearMapInstances(propertyMapInstances);
 
     if (!estateId) {
       list.textContent = "Select an estate first.";
@@ -692,7 +938,17 @@
       units.textContent = "Manage Units";
       units.addEventListener("click", () => openUnits(property));
 
-      card.append(title, details, address, edit, units);
+      card.append(title, details, address);
+
+      appendMapPreview(
+        card,
+        property.latitude,
+        property.longitude,
+        property.property_name,
+        propertyMapInstances
+      );
+
+      card.append(edit, units);
       list.appendChild(card);
     }
   }
@@ -814,6 +1070,9 @@
     resetPropertyForm();
     $("#pmUnitPanel").hidden = true;
     activePropertyId = null;
+
+    clearMapInstances(unitMapInstances);
+
     await loadProperties();
   });
 
@@ -850,6 +1109,9 @@
     if (!activePropertyId) return;
 
     const list = $("#pmUnitList");
+
+    clearMapInstances(unitMapInstances);
+
     list.textContent = "Loading units...";
 
     const { data, error } = await supabase
@@ -921,44 +1183,6 @@
         estate ? addressOf(estate) : ""
       ].filter(Boolean).join(", ");
 
-      const coordinates = document.createElement("span");
-      coordinates.className = "pm-muted";
-
-      if (unit.latitude != null && unit.longitude != null) {
-        coordinates.textContent =
-          "Map coordinates: " +
-          Number(unit.latitude).toFixed(6) + ", " +
-          Number(unit.longitude).toFixed(6);
-
-        const mapLink = document.createElement("a");
-        mapLink.className = "pm-map-link";
-        mapLink.href =
-          "https://www.google.com/maps?q=" +
-          encodeURIComponent(unit.latitude + "," + unit.longitude);
-        mapLink.target = "_blank";
-        mapLink.rel = "noopener noreferrer";
-        mapLink.textContent = "View unit on Google Maps";
-
-        card.append(
-          title,
-          info,
-          rent,
-          address,
-          coordinates,
-          mapLink
-        );
-      } else {
-        coordinates.textContent = "Map coordinates not added";
-
-        card.append(
-          title,
-          info,
-          rent,
-          address,
-          coordinates
-        );
-      }
-
       const status = document.createElement("span");
       status.className = "pm-tag";
       status.textContent = unit.status || "vacant";
@@ -968,6 +1192,16 @@
       edit.type = "button";
       edit.textContent = "Edit Unit";
       edit.addEventListener("click", () => editUnit(unit));
+
+      card.append(title, info, rent, address);
+
+      appendMapPreview(
+        card,
+        unit.latitude,
+        unit.longitude,
+        unit.unit_code,
+        unitMapInstances
+      );
 
       card.append(status, edit);
       list.appendChild(card);
@@ -1118,6 +1352,9 @@
 
     activePropertyId = null;
 
+    clearMapInstances(propertyMapInstances);
+    clearMapInstances(unitMapInstances);
+
     resetPropertyForm();
     resetUnitForm();
 
@@ -1150,6 +1387,9 @@
           estates = [];
           properties = [];
           activePropertyId = null;
+
+          clearMapInstances(propertyMapInstances);
+          clearMapInstances(unitMapInstances);
 
           if (workspaceObserver) {
             workspaceObserver.disconnect();
