@@ -2,6 +2,7 @@
 /* =====================================================
    ESTATEPRO — COMPANY ADMIN WORKSPACE
    ESTATE CREATION + ESTATE EDITING
+   ESTATE DETAILS + ESTATE RULES
    PROPERTY MANAGEMENT WORKSPACE EVENT ENABLED
    WORKSPACE PERSISTENCE FIX
    FOCUSED MANAGEMENT SCREENS
@@ -199,12 +200,19 @@
     }
 
     .ca-estate {
-      padding: 16px 0;
-      border-bottom: 1px solid #edf0f5;
+      padding: 16px;
+      margin-bottom: 12px;
+      border: 1px solid #edf0f5;
+      border-radius: 12px;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color .2s, box-shadow .2s, transform .2s;
     }
 
-    .ca-estate:last-child {
-      border-bottom: 0;
+    .ca-estate:hover {
+      border-color: #d8b76a;
+      box-shadow: 0 5px 18px rgba(20,37,65,.07);
+      transform: translateY(-2px);
     }
 
     .ca-estate strong {
@@ -367,12 +375,108 @@
       color: #a32f2f;
     }
 
+    /* ESTATE DETAILS */
+
+    .ca-details-hero {
+      width: 100%;
+      max-height: 340px;
+      object-fit: cover;
+      border-radius: 12px;
+      margin-bottom: 20px;
+      background: #edf0f5;
+    }
+
+    .ca-details-heading {
+      margin-bottom: 20px;
+    }
+
+    .ca-details-heading h2 {
+      margin-bottom: 8px;
+      font-size: 25px;
+    }
+
+    .ca-details-address {
+      color: #718096;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .ca-details-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 13px;
+      margin: 20px 0;
+    }
+
+    .ca-detail-card {
+      padding: 15px;
+      border: 1px solid #e8edf3;
+      border-radius: 10px;
+      background: #f9fafc;
+    }
+
+    .ca-detail-card small {
+      display: block;
+      margin-bottom: 7px;
+      color: #718096;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .ca-detail-card strong {
+      color: #142541;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .ca-details-text {
+      color: #46566d;
+      font-size: 14px;
+      line-height: 1.8;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .ca-rules-box {
+      padding: 18px;
+      border: 1px solid #eadbb8;
+      border-radius: 11px;
+      background: #fffaf0;
+    }
+
+    .ca-rules-box h3 {
+      margin: 0 0 12px;
+      color: #142541;
+      font-size: 16px;
+    }
+
+    .ca-map-frame {
+      width: 100%;
+      height: 280px;
+      border: 0;
+      border-radius: 11px;
+      background: #edf0f5;
+    }
+
+    .ca-details-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .ca-details-actions button {
+      margin: 0;
+    }
+
     @media(max-width:600px) {
       .ca-stats {
         grid-template-columns: 1fr;
       }
 
-      .ca-form-grid {
+      .ca-form-grid,
+      .ca-details-grid {
         grid-template-columns: 1fr;
       }
 
@@ -390,6 +494,14 @@
 
       .ca-welcome h1 {
         font-size: 22px;
+      }
+
+      .ca-details-heading h2 {
+        font-size: 21px;
+      }
+
+      .ca-map-frame {
+        height: 230px;
       }
     }
   `;
@@ -482,6 +594,13 @@
             </div>
 
             <div class="ca-field full">
+              <label for="caEstateRules">Estate Rules & Regulations</label>
+              <textarea id="caEstateRules" name="rules"
+                style="min-height:150px;"
+                placeholder="Enter the rules and regulations for residents of this estate."></textarea>
+            </div>
+
+            <div class="ca-field full">
               <label for="caEstateAddress">Street Address *</label>
               <input id="caEstateAddress" name="address_line1"
                 placeholder="e.g. 15 Admiralty Road" required>
@@ -562,6 +681,10 @@
         </div>
       </section>
 
+      <section class="ca-section" id="caEstateDetailsSection" hidden>
+        <div id="caEstateDetailsContent"></div>
+      </section>
+
       <section class="ca-section" id="caManagementModulesSection">
         <h2>Management Modules</h2>
         <div class="ca-message">
@@ -575,21 +698,276 @@
 
   document.body.appendChild(overlay);
 
-  /* ---------- OPEN AND CLOSE ---------- */
+  /* ---------- MAIN VIEW HELPERS ---------- */
+
+  function setView(title, visibleSelectors) {
+    const main = overlay.querySelector(".ca-container");
+    const viewBar = $("#caViewBar");
+
+    [...main.children].forEach(child => {
+      child.hidden = true;
+    });
+
+    viewBar.hidden = false;
+
+    visibleSelectors.forEach(selector => {
+      const element = main.querySelector(selector);
+      if (element) element.hidden = false;
+    });
+
+    $("#caViewTitle").textContent = title;
+  }
 
   function showCompanyDashboard() {
     const main = overlay.querySelector(".ca-container");
-    const viewBar = $("#caViewBar");
 
     [...main.children].forEach(child => {
       child.hidden = false;
     });
 
-    viewBar.hidden = true;
-
-    const title = $("#caViewTitle");
-    if (title) title.textContent = "Management";
+    $("#caViewBar").hidden = true;
+    $("#caViewTitle").textContent = "Management";
   }
+
+  function showEstateManagementView() {
+    setView("Estate Management", [
+      "#caEstateFormSection",
+      "#caEstateDirectorySection"
+    ]);
+  }
+
+  /* ---------- ESTATE DETAILS ---------- */
+
+  function addDetailCard(container, label, value) {
+    const card = document.createElement("div");
+    card.className = "ca-detail-card";
+
+    const small = document.createElement("small");
+    small.textContent = label;
+
+    const strong = document.createElement("strong");
+    strong.textContent = value || "Not provided";
+
+    card.append(small, strong);
+    container.appendChild(card);
+  }
+
+  function openEstateDetails(estate) {
+    if (!estate || !estate.id) return;
+
+    const content = $("#caEstateDetailsContent");
+    content.innerHTML = "";
+
+    const address = [
+      estate.address_line1,
+      estate.address_line2,
+      estate.city,
+      estate.state,
+      estate.country,
+      estate.postal_code
+    ].filter(Boolean).join(", ");
+
+    if (estate.cover_image_url) {
+      const image = document.createElement("img");
+      image.className = "ca-details-hero";
+      image.src = estate.cover_image_url;
+      image.alt = estate.name || "Estate picture";
+      content.appendChild(image);
+    }
+
+    const heading = document.createElement("div");
+    heading.className = "ca-details-heading";
+
+    const title = document.createElement("h2");
+    title.textContent = estate.name || "Estate Details";
+
+    const addressText = document.createElement("div");
+    addressText.className = "ca-details-address";
+    addressText.textContent = address || "Address not provided";
+
+    const status = document.createElement("span");
+    status.className = "ca-status";
+    status.textContent = estate.status || "Active";
+
+    heading.append(title, addressText, status);
+    content.appendChild(heading);
+
+    const detailsGrid = document.createElement("div");
+    detailsGrid.className = "ca-details-grid";
+
+    addDetailCard(
+      detailsGrid,
+      "Estate Code",
+      estate.estate_code
+    );
+
+    addDetailCard(
+      detailsGrid,
+      "Current Status",
+      estate.status || "Active"
+    );
+
+    addDetailCard(
+      detailsGrid,
+      "City",
+      estate.city
+    );
+
+    addDetailCard(
+      detailsGrid,
+      "State",
+      estate.state
+    );
+
+    addDetailCard(
+      detailsGrid,
+      "Country",
+      estate.country
+    );
+
+    addDetailCard(
+      detailsGrid,
+      "Postal Code",
+      estate.postal_code
+    );
+
+    content.appendChild(detailsGrid);
+
+    /* DESCRIPTION */
+
+    const descriptionSection = document.createElement("section");
+    descriptionSection.className = "ca-section";
+
+    const descriptionTitle = document.createElement("h2");
+    descriptionTitle.textContent = "About This Estate";
+
+    const descriptionText = document.createElement("div");
+    descriptionText.className = "ca-details-text";
+    descriptionText.textContent =
+      estate.description || "No estate description has been added.";
+
+    descriptionSection.append(
+      descriptionTitle,
+      descriptionText
+    );
+
+    content.appendChild(descriptionSection);
+
+    /* RULES */
+
+    const rulesSection = document.createElement("section");
+    rulesSection.className = "ca-section";
+
+    const rulesBox = document.createElement("div");
+    rulesBox.className = "ca-rules-box";
+
+    const rulesTitle = document.createElement("h3");
+    rulesTitle.textContent = "Estate Rules & Regulations";
+
+    const rulesText = document.createElement("div");
+    rulesText.className = "ca-details-text";
+    rulesText.textContent =
+      estate.rules || "No estate rules have been added yet.";
+
+    rulesBox.append(rulesTitle, rulesText);
+    rulesSection.appendChild(rulesBox);
+    content.appendChild(rulesSection);
+
+    /* MAP */
+
+    const hasCoordinates =
+      estate.latitude !== null &&
+      estate.latitude !== undefined &&
+      estate.longitude !== null &&
+      estate.longitude !== undefined &&
+      Number.isFinite(Number(estate.latitude)) &&
+      Number.isFinite(Number(estate.longitude));
+
+    if (hasCoordinates) {
+      const latitude = Number(estate.latitude);
+      const longitude = Number(estate.longitude);
+
+      const mapSection = document.createElement("section");
+      mapSection.className = "ca-section";
+
+      const mapTitle = document.createElement("h2");
+      mapTitle.textContent = "Estate Location";
+
+      const map = document.createElement("iframe");
+      map.className = "ca-map-frame";
+      map.loading = "lazy";
+      map.referrerPolicy = "no-referrer-when-downgrade";
+      map.title = "Estate location map";
+
+      map.src =
+        "https://maps.google.com/maps?q=" +
+        encodeURIComponent(latitude + "," + longitude) +
+        "&z=15&output=embed";
+
+      const mapLink = document.createElement("a");
+      mapLink.href =
+        "https://www.google.com/maps/search/?api=1&query=" +
+        encodeURIComponent(latitude + "," + longitude);
+      mapLink.target = "_blank";
+      mapLink.rel = "noopener noreferrer";
+      mapLink.textContent = "Open location in Google Maps";
+      mapLink.style.display = "inline-block";
+      mapLink.style.marginTop = "12px";
+      mapLink.style.color = "#142541";
+      mapLink.style.fontWeight = "800";
+      mapLink.style.fontSize = "13px";
+
+      mapSection.append(mapTitle, map, mapLink);
+      content.appendChild(mapSection);
+
+    } else {
+      const mapNotice = document.createElement("div");
+      mapNotice.className = "ca-message";
+      mapNotice.style.marginTop = "20px";
+      mapNotice.textContent =
+        "A map is not available yet. Add the estate's latitude and longitude using Edit Estate to display its location here.";
+
+      content.appendChild(mapNotice);
+    }
+
+    /* ACTIONS */
+
+    const actions = document.createElement("div");
+    actions.className = "ca-details-actions";
+
+    const backButton = document.createElement("button");
+    backButton.type = "button";
+    backButton.className = "ca-secondary-btn";
+    backButton.textContent = "← Back to Estates";
+
+    backButton.addEventListener("click", () => {
+      showEstateManagementView();
+    });
+
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "ca-primary-btn";
+    editButton.textContent = "Edit Estate";
+
+    editButton.addEventListener("click", () => {
+      showEstateManagementView();
+      startEditingEstate(estate);
+    });
+
+    actions.append(backButton, editButton);
+    content.appendChild(actions);
+
+    setView("Estate Details", [
+      "#caEstateDetailsSection"
+    ]);
+
+    overlay.scrollTo({
+      top: 0,
+      behavior: "smooth"
+    });
+  }
+
+  /* ---------- OPEN AND CLOSE ---------- */
 
   function openWorkspace() {
     showCompanyDashboard();
@@ -679,11 +1057,6 @@
         return;
       }
 
-      /*
-       * Find the direct children of the main container
-       * that contain the requested module(s).
-       */
-
       const visibleTopLevel = new Set();
 
       targets.forEach(target => {
@@ -702,20 +1075,11 @@
         }
       });
 
-      /*
-       * Hide the dashboard and unrelated sections.
-       */
-
       [...main.children].forEach(child => {
         child.hidden =
           child !== viewBar &&
           !visibleTopLevel.has(child);
       });
-
-      /*
-       * For nested modules, hide unrelated siblings
-       * inside their containing section.
-       */
 
       targets.forEach(target => {
         let node = target;
@@ -788,10 +1152,6 @@
     const button = document.querySelector("#companyAdminBtn");
 
     if (button) button.remove();
-
-    // Do not close the workspace here.
-    // Authentication refreshes can call this function.
-    // Closing here would interrupt file selection and form editing.
   }
 
   /* ---------- CHECK COMPANY ADMIN ---------- */
@@ -799,7 +1159,6 @@
   async function checkCompanyAdmin(user) {
     currentUser = user;
 
-    // Remove the button if necessary, but preserve the workspace.
     hideAdminButton();
 
     memberships = [];
@@ -899,6 +1258,7 @@
         name,
         estate_code,
         description,
+        rules,
         address_line1,
         address_line2,
         city,
@@ -937,6 +1297,12 @@
     estates.forEach(estate => {
       const item = document.createElement("article");
       item.className = "ca-estate";
+      item.setAttribute("role", "button");
+      item.setAttribute("tabindex", "0");
+      item.setAttribute(
+        "aria-label",
+        "View details for " + (estate.name || "estate")
+      );
 
       if (estate.cover_image_url) {
         const image = document.createElement("img");
@@ -974,13 +1340,30 @@
         item.appendChild(code);
       }
 
+      const instruction = document.createElement("small");
+      instruction.textContent = "Select to view estate information and rules";
+      item.appendChild(instruction);
+
       const editButton = document.createElement("button");
       editButton.type = "button";
       editButton.className = "ca-edit-btn";
       editButton.textContent = "Edit Estate";
 
-      editButton.addEventListener("click", () => {
+      editButton.addEventListener("click", event => {
+        event.stopPropagation();
+        showEstateManagementView();
         startEditingEstate(estate);
+      });
+
+      item.addEventListener("click", () => {
+        openEstateDetails(estate);
+      });
+
+      item.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openEstateDetails(estate);
+        }
       });
 
       item.appendChild(editButton);
@@ -1086,6 +1469,7 @@
     form.elements["estate_code"].value = estate.estate_code || "";
     form.elements["country"].value = estate.country || "Nigeria";
     form.elements["description"].value = estate.description || "";
+    form.elements["rules"].value = estate.rules || "";
     form.elements["address_line1"].value = estate.address_line1 || "";
     form.elements["address_line2"].value = estate.address_line2 || "";
     form.elements["city"].value = estate.city || "";
@@ -1267,6 +1651,7 @@
         name: value("name"),
         estate_code: value("estate_code") || null,
         description: value("description") || null,
+        rules: value("rules") || null,
         address_line1: value("address_line1"),
         address_line2: value("address_line2") || null,
         city: value("city"),
@@ -1364,7 +1749,10 @@
 
   $("#caCompanySelect").addEventListener("change", async event => {
     resetEstateForm();
+
     activeOrganizationId = event.target.value;
+
+    showEstateManagementView();
 
     await loadEstates(activeOrganizationId);
   });
@@ -1388,8 +1776,6 @@
         activeOrganizationId = null;
         resetEstateForm();
         hideAdminButton();
-
-        // Close the workspace only on an actual sign-out.
         closeWorkspace();
         return;
       }
