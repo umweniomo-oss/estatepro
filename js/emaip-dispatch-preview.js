@@ -342,7 +342,7 @@
   runButton.addEventListener("click", runCheck);
 
   function addButton() {
-    const actions = document.querySelector(".top-actions");
+    const actions = document.querySelector("#epToolsItems");
 
     if (!actions || document.getElementById("epDispatchBtn")) {
       return;
