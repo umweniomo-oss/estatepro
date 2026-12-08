@@ -1,6 +1,8 @@
+
 /* =========================================================
    ESTATEPRO — TENANT PORTAL
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
+   ESTATE INFORMATION + ESTATE RULES + MAP
    ========================================================= */
 
 (() => {
@@ -347,6 +349,32 @@
       .tenant-toast.error { background: #991b1b; }
       .tenant-toast.success { background: #166534; }
 
+      .tp-estate-rules {
+        white-space: pre-wrap;
+        line-height: 1.8;
+        font-size: 14px;
+        color: #42516a;
+        background: #f8fafd;
+        border: 1px solid #e7ebf2;
+        border-radius: 10px;
+        padding: 16px;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-estate-map {
+        width: 100%;
+        height: 240px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid #e2e8f0;
+      }
+
+      .tp-estate-map iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+
       @media(max-width: 800px) {
         .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
@@ -408,6 +436,9 @@
       charges = [];
       payments = [];
       maintenance = [];
+      unit = null;
+      property = null;
+      estate = null;
       return;
     }
 
@@ -456,7 +487,9 @@
         .select("*")
         .eq("id", unit.property_id)
         .maybeSingle();
-            if (!error) property = data;
+
+      if (!error) property = data;
+      else console.warn("Property:", error);
     }
 
     if (property?.estate_id) {
@@ -467,6 +500,7 @@
         .maybeSingle();
 
       if (!error) estate = data;
+      else console.warn("Estate:", error);
     }
   }
 
@@ -480,6 +514,108 @@
 
   function currency() {
     return tenancy?.currency_code || "NGN";
+  }
+
+  function estateFullAddress() {
+    if (!estate) return "Not provided";
+
+    return [
+      estate.address_line1,
+      estate.address_line2,
+      estate.city,
+      estate.state,
+      estate.country,
+      estate.postal_code
+    ].filter(Boolean).join(", ") || "Not provided";
+  }
+
+  function renderEstateInformation() {
+    if (!estate) {
+      return `
+        <div class="tp-card">
+          <h2 class="tp-section-title">My Estate</h2>
+          <p class="tp-empty">
+            Estate information is not available yet.
+            Please contact management.
+          </p>
+        </div>`;
+    }
+
+    const latitude = Number(estate.latitude);
+    const longitude = Number(estate.longitude);
+
+    const hasCoordinates =
+      estate.latitude !== null &&
+      estate.latitude !== undefined &&
+      estate.longitude !== null &&
+      estate.longitude !== undefined &&
+      estate.latitude !== "" &&
+      estate.longitude !== "" &&
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude >= -180 &&
+      longitude <= 180;
+
+    return `
+      <div class="tp-card">
+        <h2 class="tp-section-title">My Estate</h2>
+
+        <div class="tp-grid">
+          ${field("Estate Name", estate.name)}
+          ${field("Estate Code", estate.estate_code)}
+          ${field("Full Estate Address", estateFullAddress())}
+          ${field("City", estate.city)}
+          ${field("State", estate.state)}
+          ${field("Country", estate.country)}
+        </div>
+
+        ${estate.description ? `
+          <div class="tp-field">
+            <div class="tp-field-label">About This Estate</div>
+            <div class="tp-field-value" style="font-weight:400;line-height:1.7">
+              ${escapeHTML(estate.description)}
+            </div>
+          </div>
+        ` : ""}
+
+        <div style="border-top:1px solid #edf0f5;padding-top:16px;margin-top:8px">
+          <h3 style="font-size:15px;margin:0 0 12px">
+            Estate Rules and Regulations
+          </h3>
+
+          ${estate.rules ? `
+            <div class="tp-estate-rules">${escapeHTML(estate.rules)}</div>
+          ` : `
+            <div class="tp-empty">
+              Estate rules have not yet been provided by management.
+            </div>
+          `}
+        </div>
+
+        ${hasCoordinates ? `
+          <div style="margin-top:20px">
+            <h3 style="font-size:15px;margin:0 0 12px">
+              Estate Location
+            </h3>
+
+            <div class="tp-estate-map">
+              <iframe
+                title="My Estate Location"
+                src="https://www.google.com/maps?q=${latitude},${longitude}&z=15&output=embed"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                allowfullscreen>
+              </iframe>
+            </div>
+
+            <p style="font-size:11px;color:#718096;margin-top:8px">
+              Location of your estate
+            </p>
+          </div>
+        ` : ""}
+      </div>`;
   }
 
   function statusBadge(value) {
@@ -611,8 +747,10 @@
           ${field("Estate", estate?.name)}
           ${field("Property", property?.property_name)}
           ${field("Unit", unit?.unit_code)}
-          ${field("Estate Address", estate?.address_line1)}
-          <button class="tp-button" data-go="apartment">View Apartment Details</button>
+          ${field("Estate Address", estateFullAddress())}
+          <button class="tp-button" data-go="apartment">
+            View Estate and Apartment Details
+          </button>
         </div>
 
         <div class="tp-card">
@@ -647,16 +785,12 @@
 
   function renderApartment() {
     return `
-      <div class="tp-card">
+      ${renderEstateInformation()}
+
+      <div class="tp-card" style="margin-top:15px">
         <h2 class="tp-section-title">My Apartment Details</h2>
 
         <div class="tp-grid">
-          ${field("Estate Name", estate?.name)}
-          ${field("Estate Code", estate?.estate_code)}
-          ${field("Estate Address", estate?.address_line1)}
-          ${field("City", estate?.city)}
-          ${field("State", estate?.state)}
-          ${field("Country", estate?.country)}
           ${field("Property Name", property?.property_name)}
           ${field("Property Type", property?.property_type)}
           ${field("Unit Number", unit?.unit_code)}
@@ -669,6 +803,11 @@
           ${field("Tenancy Status", tenancy?.status)}
           ${field("Start Date", date(tenancy?.start_date))}
           ${field("End Date", date(tenancy?.end_date))}
+        </div>
+
+        <div class="tp-notice">
+          Your apartment is linked to the estate shown above.
+          Contact management if any of these details are incorrect.
         </div>
       </div>`;
   }
@@ -720,7 +859,7 @@
 
     const method = String(payment.payment_method || "Other")
       .replaceAll("_", " ")
-      .replace(/\\b\\w/g, letter => letter.toUpperCase());
+      .replace(/\b\w/g, letter => letter.toUpperCase());
 
     const modal = document.createElement("div");
     modal.id = "tpReceiptModal";
@@ -916,7 +1055,7 @@
             ${rows.map(r => `
               <tr>
                 <td>${escapeHTML(r.title || "Maintenance request")}</td>
-                                <td>${escapeHTML(r.category || "—")}</td>
+                <td>${escapeHTML(r.category || "—")}</td>
                 <td>${date(r.created_at)}</td>
                 <td>${escapeHTML(r.priority || "Normal")}</td>
                 <td>${statusBadge(r.status)}</td>
