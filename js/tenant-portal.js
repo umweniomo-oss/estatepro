@@ -3,12 +3,21 @@
    ESTATEPRO — TENANT PORTAL
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
    ESTATE INFORMATION + ESTATE RULES + MAP
+   TENANT PAYMENT RECEIPT SUBMISSION
    ========================================================= */
 
 (() => {
   "use strict";
 
   const db = window.supabaseClient;
+  const RECEIPT_BUCKET = "tenant-payment-receipts";
+  const MAX_RECEIPT_SIZE = 10 * 1024 * 1024;
+  const ALLOWED_RECEIPT_TYPES = [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ];
 
   let user = null;
   let tenant = null;
@@ -20,14 +29,18 @@
   let payments = [];
   let maintenance = [];
   let notifications = [];
+  let paymentSubmissions = [];
   let activeTab = "overview";
 
   const $ = (selector, root = document) => root.querySelector(selector);
 
   const escapeHTML = (value) =>
     String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;",
-      '"': "&quot;", "'": "&#39;"
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
     })[char]);
 
   const money = (amount, currency = "NGN") => {
@@ -53,6 +66,12 @@
           month: "short",
           year: "numeric"
         });
+  };
+
+  const todayISO = () => {
+    const now = new Date();
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
   };
 
   const notify = (message, type = "info") => {
@@ -247,6 +266,7 @@
 
       .tp-status.active,
       .tp-status.approved,
+      .tp-status.confirmed,
       .tp-status.paid,
       .tp-status.read {
         background: #dcfce7;
@@ -375,6 +395,122 @@
         border: 0;
       }
 
+      .tp-charge-card {
+        border: 1px solid #e5eaf2;
+        border-radius: 13px;
+        padding: 16px;
+        margin-bottom: 13px;
+        background: #fff;
+      }
+
+      .tp-charge-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+
+      .tp-charge-name {
+        font-weight: 800;
+        font-size: 15px;
+      }
+
+      .tp-charge-description {
+        color: #718096;
+        font-size: 12px;
+        margin-top: 5px;
+      }
+
+      .tp-charge-values {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin: 12px 0;
+      }
+
+      .tp-charge-value {
+        background: #f8fafd;
+        border-radius: 9px;
+        padding: 10px;
+        min-width: 0;
+      }
+
+      .tp-charge-value small {
+        display: block;
+        color: #718096;
+        font-size: 11px;
+        margin-bottom: 5px;
+      }
+
+      .tp-charge-value strong {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-receipt-details {
+        border-top: 1px solid #edf0f5;
+        margin-top: 14px;
+        padding-top: 13px;
+      }
+
+      .tp-receipt-details summary {
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 800;
+        color: #1d4e89;
+      }
+
+      .tp-submission {
+        border: 1px solid #e5eaf2;
+        background: #f8fafd;
+        border-radius: 9px;
+        padding: 12px;
+        margin-top: 10px;
+      }
+
+      .tp-submission-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .tp-submission-meta {
+        color: #64748b;
+        font-size: 12px;
+        line-height: 1.7;
+        margin-top: 7px;
+      }
+
+      .tp-review-note {
+        margin-top: 9px;
+        padding: 10px;
+        border-radius: 8px;
+        background: #fff7ed;
+        color: #9a3412;
+        font-size: 12px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-upload-form {
+        margin-top: 14px;
+        padding: 14px;
+        background: #f8fafd;
+        border: 1px solid #e5eaf2;
+        border-radius: 10px;
+      }
+
+      .tp-upload-hint {
+        color: #718096;
+        font-size: 11px;
+        line-height: 1.5;
+        margin: -5px 0 12px;
+      }
+
       @media(max-width: 800px) {
         .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
@@ -386,6 +522,7 @@
         .tp-grid { grid-template-columns: 1fr; }
         .tp-stat-value { font-size: 18px; }
         .tp-card { padding: 15px; }
+        .tp-charge-values { grid-template-columns: 1fr 1fr; }
       }
     `;
 
@@ -436,6 +573,7 @@
       charges = [];
       payments = [];
       maintenance = [];
+      paymentSubmissions = [];
       unit = null;
       property = null;
       estate = null;
@@ -462,6 +600,11 @@
         .select("*")
         .eq("unit_id", tenancy.unit_id)
         .eq("reported_by", user.id)
+        .order("created_at", { ascending: false }),
+
+      db.from("tenant_payment_submissions")
+        .select("*")
+        .eq("tenancy_id", tenancy.id)
         .order("created_at", { ascending: false })
     ]);
 
@@ -477,6 +620,12 @@
 
     maintenance = results[3].data || [];
     if (results[3].error) console.warn("Maintenance:", results[3].error);
+
+    paymentSubmissions = results[4].data || [];
+    if (results[4].error) {
+      console.warn("Payment submissions:", results[4].error);
+      paymentSubmissions = [];
+    }
 
     property = null;
     estate = null;
@@ -514,6 +663,25 @@
 
   function currency() {
     return tenancy?.currency_code || "NGN";
+  }
+
+  function chargeBalance(charge) {
+    return Math.max(
+      0,
+      Number(charge.amount_due || 0) - Number(charge.amount_paid || 0)
+    );
+  }
+
+  function submissionsForCharge(chargeId) {
+    return paymentSubmissions.filter(
+      submission => submission.rent_charge_id === chargeId
+    );
+  }
+
+  function hasPendingSubmission(chargeId) {
+    return submissionsForCharge(chargeId).some(
+      submission => submission.status === "pending"
+    );
   }
 
   function estateFullAddress() {
@@ -717,6 +885,7 @@
     const balance = outstandingBalance();
     const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const unread = notifications.filter(n => !n.read_at).length;
+    const pendingReceipts = paymentSubmissions.filter(s => s.status === "pending").length;
 
     return `
       <div class="tp-stats">
@@ -740,6 +909,12 @@
           <div class="tp-stat-value">${statusBadge(tenancy.status)}</div>
         </div>
       </div>
+
+      ${pendingReceipts ? `
+        <div class="tp-notice">
+          You have ${pendingReceipts} payment receipt submission(s) awaiting management review.
+        </div>
+      ` : ""}
 
       <div class="tp-grid">
         <div class="tp-card">
@@ -893,6 +1068,7 @@
 
     document.querySelector("#tpReceiptModal")?.remove();
     document.body.appendChild(modal);
+
     modal.querySelector("#tpReceiptPrint").addEventListener("click", () => {
       const printStyle = document.createElement("style");
       printStyle.id = "tpReceiptPrintStyle";
@@ -908,50 +1084,219 @@
       window.print();
       setTimeout(() => printStyle.remove(), 1000);
     });
+
     modal.querySelector("#tpReceiptClose").addEventListener("click", () => modal.remove());
     modal.addEventListener("click", event => {
       if (event.target === modal) modal.remove();
     });
   }
 
-  function chargeTable(rows) {
+  async function viewPaymentSubmission(submissionId) {
+    const submission = paymentSubmissions.find(s => s.id === submissionId);
+
+    if (!submission || submission.tenancy_id !== tenancy?.id) {
+      notify("This submitted receipt is not available.", "error");
+      return;
+    }
+
+    try {
+      const { data, error } = await db.storage
+        .from(RECEIPT_BUCKET)
+        .createSignedUrl(submission.storage_path, 300);
+
+      if (error) throw error;
+
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error("View submitted payment receipt:", error);
+      notify("Unable to open this uploaded receipt.", "error");
+    }
+  }
+
+  function renderChargeSubmissions(charge) {
+    const submissions = submissionsForCharge(charge.id);
+
+    if (!submissions.length) {
+      return `<p class="tp-upload-hint">No receipt has been submitted for this charge.</p>`;
+    }
+
+    return submissions.map(submission => `
+      <div class="tp-submission">
+        <div class="tp-submission-top">
+          <strong style="font-size:13px">
+            ${money(submission.amount_claimed, charge.currency_code || currency())}
+          </strong>
+          ${statusBadge(submission.status)}
+        </div>
+
+        <div class="tp-submission-meta">
+          Submitted: ${date(submission.created_at)}<br>
+          Payment date: ${date(submission.payment_date)}<br>
+          Reference: ${escapeHTML(submission.payment_reference || "Not provided")}<br>
+          File: ${escapeHTML(submission.original_filename || "Uploaded receipt")}
+        </div>
+
+        ${submission.notes ? `
+          <div class="tp-submission-meta">
+            Your note: ${escapeHTML(submission.notes)}
+          </div>
+        ` : ""}
+
+        ${submission.review_note ? `
+          <div class="tp-review-note">
+            <strong>Management feedback:</strong><br>
+            ${escapeHTML(submission.review_note)}
+          </div>
+        ` : ""}
+
+        <button
+          type="button"
+          class="tp-button secondary"
+          data-view-payment-submission="${escapeHTML(submission.id)}"
+          style="margin-top:10px;padding:8px 11px;font-size:11px">
+          View Submitted Receipt
+        </button>
+      </div>
+    `).join("");
+  }
+
+  function renderChargeUploadForm(charge, balance) {
+    if (balance <= 0) {
+      return `
+        <div class="tp-notice" style="margin-top:12px;margin-bottom:0">
+          This charge has no outstanding balance.
+        </div>`;
+    }
+
+    if (hasPendingSubmission(charge.id)) {
+      return `
+        <div class="tp-notice" style="margin-top:12px;margin-bottom:0">
+          A receipt for this charge is awaiting management review.
+          Please wait for the review before submitting another receipt.
+        </div>`;
+    }
+
     return `
-      <div class="tp-table-wrap">
-        <table class="tp-table">
-          <thead>
-            <tr>
-              <th>Charge</th>
-              <th>Description</th>
-              <th>Due Date</th>
-              <th>Amount Due</th>
-              <th>Paid</th>
-              <th>Balance</th>
-              <th>Status</th>
-            </tr>
-          </thead>
+      <form
+        class="tp-upload-form tp-form"
+        data-payment-submission-form
+        data-charge-id="${escapeHTML(charge.id)}">
 
-          <tbody>
-            ${rows.map(c => {
-              const due = Number(c.amount_due || 0);
-              const paid = Number(c.amount_paid || 0);
+        <strong style="font-size:13px;display:block;margin-bottom:12px">
+          Submit proof of payment
+        </strong>
 
-              return `
-                <tr>
-                  <td>${escapeHTML(c.charge_type || "Charge")}</td>
-                  <td>${escapeHTML(c.description || "—")}</td>
-                  <td>${date(c.due_date)}</td>
-                  <td>${money(due, c.currency_code || currency())}</td>
-                  <td>${money(paid, c.currency_code || currency())}</td>
-                  <td>${money(Math.max(0, due - paid), c.currency_code || currency())}</td>
-                  <td>${statusBadge(c.status)}</td>
-                </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>`;
+        <label>Amount you paid</label>
+        <input
+          class="tp-input"
+          name="amount_claimed"
+          type="number"
+          min="0.01"
+          max="${balance}"
+          step="0.01"
+          required
+          placeholder="Enter amount paid">
+
+        <label>Date of payment</label>
+        <input
+          class="tp-input"
+          name="payment_date"
+          type="date"
+          max="${todayISO()}"
+          value="${todayISO()}"
+          required>
+
+        <label>Payment reference (optional)</label>
+        <input
+          class="tp-input"
+          name="payment_reference"
+          type="text"
+          maxlength="150"
+          placeholder="Bank transfer reference">
+
+        <label>Upload bank receipt or payment evidence</label>
+        <input
+          class="tp-input"
+          name="receipt_file"
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+          required>
+
+        <div class="tp-upload-hint">
+          Accepted formats: PDF, JPG, PNG or WebP. Maximum size: 10 MB.
+        </div>
+
+        <label>Additional note (optional)</label>
+        <textarea
+          class="tp-textarea"
+          name="notes"
+          maxlength="1000"
+          placeholder="Add any information management should know"></textarea>
+
+        <button class="tp-button" type="submit">
+          Submit Payment Receipt
+        </button>
+      </form>`;
+  }
+
+  function chargeTable(rows) {
+    return rows.map(charge => {
+      const due = Number(charge.amount_due || 0);
+      const paid = Number(charge.amount_paid || 0);
+      const balance = Math.max(0, due - paid);
+      const submissions = submissionsForCharge(charge.id);
+
+      return `
+        <article class="tp-charge-card">
+          <div class="tp-charge-heading">
+            <div>
+              <div class="tp-charge-name">
+                ${escapeHTML(charge.charge_type || "Charge")}
+              </div>
+              <div class="tp-charge-description">
+                ${escapeHTML(charge.description || "No description provided")}
+              </div>
+            </div>
+            ${statusBadge(charge.status)}
+          </div>
+
+          <div class="tp-charge-values">
+            <div class="tp-charge-value">
+              <small>Amount Due</small>
+              <strong>${money(due, charge.currency_code || currency())}</strong>
+            </div>
+
+            <div class="tp-charge-value">
+              <small>Amount Paid</small>
+              <strong>${money(paid, charge.currency_code || currency())}</strong>
+            </div>
+
+            <div class="tp-charge-value">
+              <small>Outstanding</small>
+              <strong>${money(balance, charge.currency_code || currency())}</strong>
+            </div>
+          </div>
+
+          <div style="font-size:12px;color:#718096">
+            Due date: ${date(charge.due_date)}
+          </div>
+
+          <details class="tp-receipt-details">
+            <summary>
+              Payment receipts and submissions (${submissions.length})
+            </summary>
+
+            ${renderChargeSubmissions(charge)}
+
+            ${renderChargeUploadForm(charge, balance)}
+          </details>
+        </article>`;
+    }).join("");
   }
 
   function renderRent() {
+    const pendingCount = paymentSubmissions.filter(s => s.status === "pending").length;
+
     return `
       <div class="tp-stats">
         <div class="tp-card">
@@ -973,9 +1318,15 @@
         </div>
 
         <div class="tp-card">
-          <div class="tp-stat-label">Payment Records</div>
-          <div class="tp-stat-value">${payments.length}</div>
+          <div class="tp-stat-label">Receipts Awaiting Review</div>
+          <div class="tp-stat-value">${pendingCount}</div>
         </div>
+      </div>
+
+      <div class="tp-notice">
+        When you upload a payment receipt, management will review it.
+        Your outstanding balance changes only after management confirms
+        and records the payment.
       </div>
 
       <div class="tp-card" style="margin-bottom:15px">
@@ -988,6 +1339,150 @@
         ${payments.length ? paymentTable(payments) : '<div class="tp-empty">No payments have been recorded yet.</div>'}
       </div>
     `;
+  }
+
+  async function submitPaymentReceipt(event) {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const chargeId = form.dataset.chargeId;
+    const charge = charges.find(c => c.id === chargeId);
+
+    if (!user || !tenant || !tenancy || !charge) {
+      notify("The selected charge could not be verified.", "error");
+      return;
+    }
+
+    if (hasPendingSubmission(charge.id)) {
+      notify("A receipt for this charge is already awaiting review.", "error");
+      return;
+    }
+
+    const formData = new FormData(form);
+    const amountClaimed = Number(formData.get("amount_claimed"));
+    const paymentDate = String(formData.get("payment_date") || "");
+    const paymentReference = String(formData.get("payment_reference") || "").trim();
+    const notes = String(formData.get("notes") || "").trim();
+    const file = formData.get("receipt_file");
+    const balance = chargeBalance(charge);
+
+    if (!Number.isFinite(amountClaimed) || amountClaimed <= 0) {
+      notify("Enter a valid amount paid.", "error");
+      return;
+    }
+
+    if (amountClaimed > balance) {
+      notify("The amount cannot exceed the outstanding balance for this charge.", "error");
+      return;
+    }
+
+    if (!paymentDate || paymentDate > todayISO()) {
+      notify("Please enter a valid payment date.", "error");
+      return;
+    }
+
+    if (!(file instanceof File) || !file.size) {
+      notify("Please select your payment receipt.", "error");
+      return;
+    }
+
+    if (!ALLOWED_RECEIPT_TYPES.includes(file.type)) {
+      notify("Please upload a PDF, JPG, PNG or WebP file.", "error");
+      return;
+    }
+
+    if (file.size > MAX_RECEIPT_SIZE) {
+      notify("Your receipt must not exceed 10 MB.", "error");
+      return;
+    }
+
+    const button = form.querySelector('button[type="submit"]');
+    const originalText = button.textContent;
+
+    button.disabled = true;
+    button.textContent = "Uploading receipt...";
+
+    let uploadedPath = null;
+
+    try {
+      const safeName = file.name
+        .replace(/[^a-zA-Z0-9._-]/g, "_")
+        .slice(-120);
+
+      /*
+       * IMPORTANT:
+       * This folder structure matches the existing Supabase
+       * storage policies:
+       *
+       * organization_id /
+       * tenancy_id /
+       * tenant_id /
+       * rent_charge_id /
+       * filename
+       */
+
+      uploadedPath = [
+        tenancy.organization_id,
+        tenancy.id,
+        tenant.id,
+        charge.id,
+        `${Date.now()}_${safeName}`
+      ].join("/");
+
+      const { error: uploadError } = await db.storage
+        .from(RECEIPT_BUCKET)
+        .upload(uploadedPath, file, {
+          cacheControl: "3600",
+          upsert: false,
+          contentType: file.type
+        });
+
+      if (uploadError) throw uploadError;
+
+      const submissionPayload = {
+        organization_id: tenancy.organization_id,
+        tenancy_id: tenancy.id,
+        tenant_id: tenant.id,
+        rent_charge_id: charge.id,
+        submitted_by: user.id,
+        amount_claimed: amountClaimed,
+        payment_date: paymentDate,
+        payment_reference: paymentReference || null,
+        notes: notes || null,
+        storage_path: uploadedPath,
+        original_filename: file.name,
+        status: "pending"
+      };
+
+      const { error: insertError } = await db
+        .from("tenant_payment_submissions")
+        .insert(submissionPayload);
+
+      if (insertError) {
+        throw new Error(
+          "The receipt file uploaded, but its submission could not be saved. Please contact management. " +
+          insertError.message
+        );
+      }
+
+      notify(
+        "Payment receipt submitted. It is now awaiting management review.",
+        "success"
+      );
+
+      await loadTenantData();
+      activeTab = "rent";
+      render();
+
+    } catch (error) {
+      console.error("Payment receipt submission:", error);
+      notify(error.message || "Could not submit payment receipt.", "error");
+    } finally {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+    }
   }
 
   function renderAgreement() {
@@ -1263,6 +1758,16 @@
     $("#tp-view-signed")?.addEventListener("click", viewSignedAgreement);
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
 
+    $("#tp-content").querySelectorAll("[data-payment-submission-form]").forEach(form => {
+      form.addEventListener("submit", submitPaymentReceipt);
+    });
+
+    $("#tp-content").querySelectorAll("[data-view-payment-submission]").forEach(button => {
+      button.addEventListener("click", () =>
+        viewPaymentSubmission(button.dataset.viewPaymentSubmission)
+      );
+    });
+
     $("#tp-content").querySelectorAll("[data-tenant-receipt]").forEach(button => {
       button.addEventListener("click", () =>
         openTenantReceipt(button.dataset.tenantReceipt)
@@ -1482,6 +1987,7 @@
     payments = [];
     maintenance = [];
     notifications = [];
+    paymentSubmissions = [];
     activeTab = "overview";
   }
 
