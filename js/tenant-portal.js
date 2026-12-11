@@ -1,9 +1,9 @@
-
 /* =========================================================
    ESTATEPRO — TENANT PORTAL
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
    ESTATE INFORMATION + ESTATE RULES + MAP
    TENANT PAYMENT RECEIPT SUBMISSION
+   RECEIPT FORM SUBMISSION FIX
    ========================================================= */
 
 (() => {
@@ -88,6 +88,40 @@
 
     setTimeout(() => box.classList.remove("show"), 4000);
   };
+
+  /*
+   * RECEIPT FORM HANDLER
+   *
+   * Uses document-level capture so receipt forms continue
+   * working even when the rent screen is rendered again.
+   *
+   * IMPORTANT: The actual form is passed explicitly because
+   * event.currentTarget would otherwise be the document.
+   */
+  function installPaymentReceiptHandler() {
+    if (window.__estateProPaymentReceiptHandlerInstalled) return;
+
+    window.__estateProPaymentReceiptHandlerInstalled = true;
+
+    document.addEventListener("submit", function(event) {
+      const target = event.target;
+
+      const form = target?.matches?.(
+        "form[data-payment-submission-form]"
+      )
+        ? target
+        : target?.closest?.(
+            "form[data-payment-submission-form]"
+          );
+
+      if (!form) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      submitPaymentReceipt(event, form);
+    }, true);
+  }
 
   function injectStyles() {
     if ($("#tenant-portal-styles")) return;
@@ -1341,10 +1375,22 @@
     `;
   }
 
-  async function submitPaymentReceipt(event) {
+  /*
+   * RECEIPT SUBMISSION
+   *
+   * formOverride is supplied by the delegated document handler.
+   * This guarantees FormData reads from the actual receipt form.
+   */
+  async function submitPaymentReceipt(event, formOverride = null) {
     event.preventDefault();
 
-    const form = event.currentTarget;
+    const form = formOverride || event.currentTarget;
+
+    if (!form || !form.matches("form[data-payment-submission-form]")) {
+      notify("The payment form could not be identified. Please try again.", "error");
+      return;
+    }
+
     const chargeId = form.dataset.chargeId;
     const charge = charges.find(c => c.id === chargeId);
 
@@ -1397,6 +1443,9 @@
     }
 
     const button = form.querySelector('button[type="submit"]');
+
+    if (!button || button.disabled) return;
+
     const originalText = button.textContent;
 
     button.disabled = true;
@@ -1410,7 +1459,6 @@
         .slice(-120);
 
       /*
-       * IMPORTANT:
        * This folder structure matches the existing Supabase
        * storage policies:
        *
@@ -1758,9 +1806,11 @@
     $("#tp-view-signed")?.addEventListener("click", viewSignedAgreement);
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
 
-    $("#tp-content").querySelectorAll("[data-payment-submission-form]").forEach(form => {
-      form.addEventListener("submit", submitPaymentReceipt);
-    });
+    /*
+     * Receipt form submission is deliberately NOT bound here.
+     * The document-level capture handler installed in init()
+     * handles receipt forms, including forms recreated by render().
+     */
 
     $("#tp-content").querySelectorAll("[data-view-payment-submission]").forEach(button => {
       button.addEventListener("click", () =>
@@ -1933,6 +1983,12 @@
     }
 
     user = authUser;
+
+    /*
+     * Install receipt handler before rendering the portal.
+     * It remains active when the rent section is re-rendered.
+     */
+    installPaymentReceiptHandler();
 
     if (!user) {
       const { data, error } = await db.auth.getUser();
