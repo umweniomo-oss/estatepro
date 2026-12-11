@@ -4,7 +4,9 @@
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
    ESTATE INFORMATION + ESTATE RULES + MAP
    TENANT PAYMENT RECEIPT SUBMISSION
-   DIRECT FORM SUBMISSION HANDLER FIX
+   DOCUMENT-LEVEL SUBMISSION HANDLER
+   INLINE UPLOAD ERROR FEEDBACK
+   PRESERVE UPLOADED FILES WHEN DATABASE SAVE FAILS
    ========================================================= */
 
 (() => {
@@ -37,6 +39,9 @@
   let notifications = [];
   let paymentSubmissions = [];
   let activeTab = "overview";
+
+  let receiptSubmitHandlerInstalled = false;
+  let receiptSubmissionInProgress = false;
 
   const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -98,7 +103,7 @@
     box.textContent = message;
     box.className = `tenant-toast ${type} show`;
 
-    setTimeout(() => box.classList.remove("show"), 4500);
+    setTimeout(() => box.classList.remove("show"), 5000);
   };
 
   function injectStyles() {
@@ -539,6 +544,35 @@
         margin: -5px 0 12px;
       }
 
+      .tp-receipt-feedback {
+        display: block;
+        width: 100%;
+        padding: 12px;
+        border-radius: 9px;
+        margin: 12px 0;
+        font-size: 13px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .tp-receipt-feedback.error {
+        color: #991b1b;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+      }
+
+      .tp-receipt-feedback.success {
+        color: #166534;
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+      }
+
+      .tp-receipt-feedback.info {
+        color: #1e40af;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+      }
+
       @media(max-width: 800px) {
         .tp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
@@ -706,7 +740,7 @@
 
   function submissionsForCharge(chargeId) {
     return paymentSubmissions.filter(
-      submission => submission.rent_charge_id === chargeId
+      submission => String(submission.rent_charge_id) === String(chargeId)
     );
   }
 
@@ -1236,6 +1270,8 @@
           Submit proof of payment
         </strong>
 
+        <div data-receipt-feedback aria-live="polite"></div>
+
         <label>Amount you paid</label>
         <input
           class="tp-input"
@@ -1398,19 +1434,60 @@
   }
 
   /*
+   * Display a message inside the receipt form.
+   * This remains visible even if the toast is missed.
+   */
+  function showReceiptFormFeedback(form, message, type = "error") {
+    if (!form) return;
+
+    let feedback = form.querySelector("[data-receipt-feedback]");
+
+    if (!feedback) {
+      feedback = document.createElement("div");
+      feedback.setAttribute("data-receipt-feedback", "");
+      feedback.setAttribute("aria-live", "polite");
+
+      const heading = form.querySelector("strong");
+
+      if (heading) {
+        heading.insertAdjacentElement("afterend", feedback);
+      } else {
+        form.prepend(feedback);
+      }
+    }
+
+    feedback.className = `tp-receipt-feedback ${type}`;
+    feedback.textContent = message;
+  }
+
+  /*
    * PAYMENT RECEIPT SUBMISSION
    *
-   * This only uploads evidence and creates a pending submission.
+   * Uploads the evidence and saves a pending submission.
    * It does not create a payment or reduce the charge balance.
    */
   async function submitPaymentReceipt(event, formOverride = null) {
-    event.preventDefault();
-    event.stopPropagation();
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
 
-    const form = formOverride || event.currentTarget;
+    const form = formOverride ||
+      (event?.target?.closest
+        ? event.target.closest("form[data-payment-submission-form]")
+        : null);
 
     if (!form || !form.matches("form[data-payment-submission-form]")) {
       notify("The payment form could not be identified. Please try again.", "error");
+      return;
+    }
+
+    if (receiptSubmissionInProgress) {
+      showReceiptFormFeedback(
+        form,
+        "A receipt submission is already in progress. Please wait.",
+        "info"
+      );
       return;
     }
 
@@ -1422,7 +1499,11 @@
     const charge = charges.find(c => String(c.id) === String(chargeId));
 
     if (!user || !tenant || !tenancy || !charge) {
-      notify("The selected charge could not be verified.", "error");
+      showReceiptFormFeedback(
+        form,
+        "The selected charge could not be verified. Refresh the page and try again.",
+        "error"
+      );
       return;
     }
 
@@ -1432,7 +1513,8 @@
       !tenant.id ||
       !charge.id
     ) {
-      notify(
+      showReceiptFormFeedback(
+        form,
         "Your tenancy information is incomplete. Please contact management.",
         "error"
       );
@@ -1440,7 +1522,11 @@
     }
 
     if (hasPendingSubmission(charge.id)) {
-      notify("A receipt for this charge is already awaiting review.", "error");
+      showReceiptFormFeedback(
+        form,
+        "A receipt for this charge is already awaiting management review.",
+        "error"
+      );
       return;
     }
 
@@ -1457,12 +1543,13 @@
     const balance = chargeBalance(charge);
 
     if (!Number.isFinite(amountClaimed) || amountClaimed <= 0) {
-      notify("Enter a valid amount paid.", "error");
+      showReceiptFormFeedback(form, "Enter a valid amount paid.", "error");
       return;
     }
 
     if (amountClaimed > balance) {
-      notify(
+      showReceiptFormFeedback(
+        form,
         "The amount cannot exceed the outstanding balance for this charge.",
         "error"
       );
@@ -1470,7 +1557,11 @@
     }
 
     if (!paymentDate || paymentDate > todayISO()) {
-      notify("Please enter a valid payment date.", "error");
+      showReceiptFormFeedback(
+        form,
+        "Please enter a valid payment date.",
+        "error"
+      );
       return;
     }
 
@@ -1480,7 +1571,11 @@
       !file.size ||
       !file.name
     ) {
-      notify("Please select your payment receipt.", "error");
+      showReceiptFormFeedback(
+        form,
+        "Please select your payment receipt before submitting.",
+        "error"
+      );
       return;
     }
 
@@ -1493,12 +1588,20 @@
     const validExtension = ALLOWED_RECEIPT_EXTENSIONS.includes(extension);
 
     if (!validType && !validExtension) {
-      notify("Please upload a PDF, JPG, PNG or WebP file.", "error");
+      showReceiptFormFeedback(
+        form,
+        "Please upload a PDF, JPG, PNG or WebP file.",
+        "error"
+      );
       return;
     }
 
     if (file.size > MAX_RECEIPT_SIZE) {
-      notify("Your receipt must not exceed 10 MB.", "error");
+      showReceiptFormFeedback(
+        form,
+        "Your receipt must not exceed 10 MB.",
+        "error"
+      );
       return;
     }
 
@@ -1514,13 +1617,20 @@
 
     const originalText = button.textContent;
 
-    button.disabled = true;
-    button.textContent = "Uploading receipt...";
-
     let uploadedPath = null;
     let submissionSaved = false;
 
+    receiptSubmissionInProgress = true;
+    button.disabled = true;
+    button.textContent = "Uploading receipt...";
+
     try {
+      showReceiptFormFeedback(
+        form,
+        "Uploading your receipt. Please keep this page open until the submission finishes.",
+        "info"
+      );
+
       console.log("EstatePro: Starting receipt upload.", {
         chargeId,
         fileName: file.name,
@@ -1549,10 +1659,18 @@
         });
 
       if (uploadError) {
-        throw new Error("Storage upload failed: " + uploadError.message);
+        throw new Error(
+          "Receipt file upload failed: " + uploadError.message
+        );
       }
 
       console.log("EstatePro: Receipt file uploaded. Saving submission.");
+
+      showReceiptFormFeedback(
+        form,
+        "File uploaded. Saving your payment details...",
+        "info"
+      );
 
       const submissionPayload = {
         organization_id: tenancy.organization_id,
@@ -1569,25 +1687,51 @@
         status: "pending"
       };
 
-      const { error: insertError } = await db
+      const { data: savedSubmission, error: insertError } = await db
         .from("tenant_payment_submissions")
-        .insert(submissionPayload);
+        .insert(submissionPayload)
+        .select("*")
+        .single();
 
       if (insertError) {
         throw new Error(
-          "The receipt file uploaded, but its submission could not be saved. " +
+          "Your receipt file uploaded successfully, but the payment submission could not be saved. " +
+          "The uploaded file has been retained. Database message: " +
           insertError.message
         );
       }
 
       submissionSaved = true;
 
-      notify(
-        "Payment receipt submitted. It is now awaiting management review.",
+      if (savedSubmission) {
+        paymentSubmissions.unshift(savedSubmission);
+      }
+
+      console.log("EstatePro: Payment submission saved.", savedSubmission);
+
+      showReceiptFormFeedback(
+        form,
+        "Your payment receipt has been submitted successfully. It is now awaiting management review. Your outstanding balance will change only after management records the payment.",
         "success"
       );
 
-      await loadTenantData();
+      notify(
+        "Payment receipt submitted. Awaiting management review.",
+        "success"
+      );
+
+      /*
+       * Refresh records after successful insertion.
+       * If refresh fails, retain the locally saved submission.
+       */
+      try {
+        await loadTenantData();
+      } catch (refreshError) {
+        console.warn(
+          "Receipt saved, but tenant data refresh failed:",
+          refreshError
+        );
+      }
 
       activeTab = "rent";
       render();
@@ -1595,31 +1739,61 @@
     } catch (error) {
       console.error("Payment receipt submission:", error);
 
-      if (uploadedPath && !submissionSaved) {
-        try {
-          const { error: removeError } = await db.storage
-            .from(RECEIPT_BUCKET)
-            .remove([uploadedPath]);
+      /*
+       * Do not automatically delete the uploaded file.
+       * If the database insert failed, the retained file helps
+       * diagnose the issue and prevents unnecessary evidence loss.
+       */
+      const message = error?.message ||
+        "An unexpected error occurred while submitting your receipt.";
 
-          if (removeError) {
-            console.warn("Could not remove unused receipt upload:", removeError);
-          }
-        } catch (cleanupError) {
-          console.warn("Receipt cleanup failed:", cleanupError);
-        }
-      }
-
-      notify(
-        error.message || "Could not submit payment receipt.",
+      showReceiptFormFeedback(
+        form,
+        message,
         "error"
       );
 
+      notify(message, "error");
+
     } finally {
+      receiptSubmissionInProgress = false;
+
       if (button.isConnected) {
         button.disabled = false;
         button.textContent = originalText;
       }
     }
+  }
+
+  /*
+   * Install one document-level capture handler.
+   * This handles dynamically rendered receipt forms and prevents
+   * ordinary page-level submit handlers from processing them.
+   */
+  function installReceiptSubmitHandler() {
+    if (receiptSubmitHandlerInstalled) return;
+
+    document.addEventListener("submit", event => {
+      const target = event.target;
+
+      if (
+        !target ||
+        !target.matches ||
+        !target.matches("form[data-payment-submission-form]")
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+
+      console.log("EstatePro: Document-level receipt submit handler received event.");
+
+      submitPaymentReceipt(event, target);
+    }, true);
+
+    receiptSubmitHandlerInstalled = true;
   }
 
   function renderAgreement() {
@@ -1900,24 +2074,10 @@
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
 
     /*
-     * IMPORTANT RECEIPT FIX:
-     * Attach the submit handler directly to each rendered receipt form.
-     * This is reattached every time the Rent & Charges screen is rendered.
-     * The browser's default form submission is stopped immediately.
+     * Receipt forms are handled by the single document-level
+     * capture listener installed during portal initialization.
+     * Do not attach another submit listener here.
      */
-    content.querySelectorAll(
-      "form[data-payment-submission-form]"
-    ).forEach(form => {
-      form.addEventListener("submit", event => {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-
-        console.log("EstatePro: Receipt form submit event received.");
-
-        submitPaymentReceipt(event, form);
-      }, true);
-    });
 
     content.querySelectorAll("[data-view-payment-submission]").forEach(button => {
       button.addEventListener("click", () =>
@@ -2096,6 +2256,12 @@
       return;
     }
 
+    /*
+     * Install the receipt handler before rendering any forms.
+     * It is installed only once for this page session.
+     */
+    installReceiptSubmitHandler();
+
     user = authUser;
 
     if (!user) {
@@ -2157,6 +2323,7 @@
     notifications = [];
     paymentSubmissions = [];
     activeTab = "overview";
+    receiptSubmissionInProgress = false;
   }
 
   window.estateProInitTenantPortal = init;
