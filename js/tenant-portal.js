@@ -4,7 +4,7 @@
    TENANT DASHBOARD + IN-APP NOTIFICATIONS
    ESTATE INFORMATION + ESTATE RULES + MAP
    TENANT PAYMENT RECEIPT SUBMISSION
-   RECEIPT FORM VISIBILITY + MOBILE UPLOAD FIX
+   DIRECT FORM SUBMISSION HANDLER FIX
    ========================================================= */
 
 (() => {
@@ -100,46 +100,6 @@
 
     setTimeout(() => box.classList.remove("show"), 4500);
   };
-
-  /*
-   * RECEIPT FORM HANDLER
-   *
-   * Reinstalls the handler safely if this script is loaded again.
-   * This prevents an old handler from using outdated functions.
-   */
-  function installPaymentReceiptHandler() {
-    if (window.__estateProPaymentReceiptHandler) {
-      document.removeEventListener(
-        "submit",
-        window.__estateProPaymentReceiptHandler,
-        true
-      );
-    }
-
-    const handler = function(event) {
-      const target = event.target;
-
-      const form = target?.matches?.(
-        "form[data-payment-submission-form]"
-      )
-        ? target
-        : target?.closest?.(
-            "form[data-payment-submission-form]"
-          );
-
-      if (!form) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-
-      submitPaymentReceipt(event, form);
-    };
-
-    window.__estateProPaymentReceiptHandler = handler;
-
-    document.addEventListener("submit", handler, true);
-  }
 
   function injectStyles() {
     if ($("#tenant-portal-styles")) return;
@@ -936,7 +896,7 @@
     return `
       <nav class="tp-nav">
         ${tabs.map(([id, label]) => `
-          <button data-tab="${id}" class="${activeTab === id ? "active" : ""}">
+          <button type="button" data-tab="${id}" class="${activeTab === id ? "active" : ""}">
             ${label}
           </button>
         `).join("")}
@@ -1001,7 +961,7 @@
           ${field("Property", property?.property_name)}
           ${field("Unit", unit?.unit_code)}
           ${field("Estate Address", estateFullAddress())}
-          <button class="tp-button" data-go="apartment">
+          <button type="button" class="tp-button" data-go="apartment">
             View Estate and Apartment Details
           </button>
         </div>
@@ -1012,26 +972,26 @@
           ${field("Tenancy End", date(tenancy.end_date))}
           ${field("Agreement Status", tenancy.agreement_status)}
           ${field("Monthly Rent", money(tenancy.monthly_rent, currency()))}
-          <button class="tp-button" data-go="agreement">View Lease Agreement</button>
+          <button type="button" class="tp-button" data-go="agreement">View Lease Agreement</button>
         </div>
       </div>
 
       <div class="tp-card" style="margin-top:15px">
         <h2 class="tp-section-title">Recent Payments</h2>
         ${payments.length ? paymentTable(payments.slice(0, 5)) : '<div class="tp-empty">No payment records found yet.</div>'}
-        <button class="tp-button secondary" data-go="rent">View All Rent & Payments</button>
+        <button type="button" class="tp-button secondary" data-go="rent">View All Rent & Payments</button>
       </div>
 
       <div class="tp-card" style="margin-top:15px">
         <h2 class="tp-section-title">Recent Maintenance Requests</h2>
         ${maintenance.length ? maintenanceTable(maintenance.slice(0, 4)) : '<div class="tp-empty">You have not submitted any maintenance requests.</div>'}
-        <button class="tp-button secondary" data-go="maintenance">Open Maintenance</button>
+        <button type="button" class="tp-button secondary" data-go="maintenance">Open Maintenance</button>
       </div>
 
       <div class="tp-card" style="margin-top:15px">
         <h2 class="tp-section-title">Notifications</h2>
         <p>${unread ? `You have ${unread} unread notification(s).` : "You have no unread notifications."}</p>
-        <button class="tp-button secondary" data-go="notifications">View Notifications</button>
+        <button type="button" class="tp-button secondary" data-go="notifications">View Notifications</button>
       </div>
     `;
   }
@@ -1269,7 +1229,8 @@
       <form
         class="tp-upload-form tp-form"
         data-payment-submission-form
-        data-charge-id="${escapeHTML(charge.id)}">
+        data-charge-id="${escapeHTML(charge.id)}"
+        novalidate>
 
         <strong style="font-size:13px;display:block;margin-bottom:12px">
           Submit proof of payment
@@ -1328,13 +1289,6 @@
       </form>`;
   }
 
-  /*
-   * CHARGE DISPLAY
-   *
-   * Receipt history is collapsible.
-   * The upload form is outside the collapsed section,
-   * so the tenant can see it immediately.
-   */
   function chargeTable(rows) {
     return rows.map(charge => {
       const due = Number(charge.amount_due || 0);
@@ -1444,13 +1398,14 @@
   }
 
   /*
-   * RECEIPT SUBMISSION
+   * PAYMENT RECEIPT SUBMISSION
    *
    * This only uploads evidence and creates a pending submission.
    * It does not create a payment or reduce the charge balance.
    */
   async function submitPaymentReceipt(event, formOverride = null) {
     event.preventDefault();
+    event.stopPropagation();
 
     const form = formOverride || event.currentTarget;
 
@@ -1464,7 +1419,7 @@
     if (!button || button.disabled) return;
 
     const chargeId = form.dataset.chargeId;
-    const charge = charges.find(c => c.id === chargeId);
+    const charge = charges.find(c => String(c.id) === String(chargeId));
 
     if (!user || !tenant || !tenancy || !charge) {
       notify("The selected charge could not be verified.", "error");
@@ -1519,10 +1474,6 @@
       return;
     }
 
-    /*
-     * Some Android browsers return a blank MIME type.
-     * The extension is therefore also checked.
-     */
     if (
       !file ||
       typeof file !== "object" ||
@@ -1570,6 +1521,13 @@
     let submissionSaved = false;
 
     try {
+      console.log("EstatePro: Starting receipt upload.", {
+        chargeId,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type
+      });
+
       const safeName = String(file.name || "payment-receipt")
         .replace(/[^a-zA-Z0-9._-]/g, "_")
         .slice(-120);
@@ -1590,7 +1548,11 @@
           contentType
         });
 
-      if (uploadError) throw uploadError;
+      if (uploadError) {
+        throw new Error("Storage upload failed: " + uploadError.message);
+      }
+
+      console.log("EstatePro: Receipt file uploaded. Saving submission.");
 
       const submissionPayload = {
         organization_id: tenancy.organization_id,
@@ -1696,7 +1658,7 @@
         `}
 
         ${tenancy.signed_agreement_url ? `
-          <button class="tp-button secondary" id="tp-view-signed">View Uploaded Signed Agreement</button>
+          <button type="button" class="tp-button secondary" id="tp-view-signed">View Uploaded Signed Agreement</button>
         ` : ""}
 
         <form id="tp-agreement-form" class="tp-form" style="margin-top:22px">
@@ -1828,6 +1790,7 @@
 
                 ${n.read_at ? "" : `
                   <button
+                    type="button"
                     class="tp-button secondary"
                     data-read-notification="${escapeHTML(n.id)}"
                     style="padding:7px 10px;font-size:11px"
@@ -1915,14 +1878,17 @@
   }
 
   function bindPageEvents() {
-    $("#tp-content").querySelectorAll("[data-tab]").forEach(button => {
+    const content = $("#tp-content");
+    if (!content) return;
+
+    content.querySelectorAll("[data-tab]").forEach(button => {
       button.addEventListener("click", () => {
         activeTab = button.dataset.tab;
         render();
       });
     });
 
-    $("#tp-content").querySelectorAll("[data-go]").forEach(button => {
+    content.querySelectorAll("[data-go]").forEach(button => {
       button.addEventListener("click", () => {
         activeTab = button.dataset.go;
         render();
@@ -1934,23 +1900,38 @@
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
 
     /*
-     * The payment receipt form uses the document-level handler.
-     * Do not attach a second submit handler here.
+     * IMPORTANT RECEIPT FIX:
+     * Attach the submit handler directly to each rendered receipt form.
+     * This is reattached every time the Rent & Charges screen is rendered.
+     * The browser's default form submission is stopped immediately.
      */
+    content.querySelectorAll(
+      "form[data-payment-submission-form]"
+    ).forEach(form => {
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
 
-    $("#tp-content").querySelectorAll("[data-view-payment-submission]").forEach(button => {
+        console.log("EstatePro: Receipt form submit event received.");
+
+        submitPaymentReceipt(event, form);
+      }, true);
+    });
+
+    content.querySelectorAll("[data-view-payment-submission]").forEach(button => {
       button.addEventListener("click", () =>
         viewPaymentSubmission(button.dataset.viewPaymentSubmission)
       );
     });
 
-    $("#tp-content").querySelectorAll("[data-tenant-receipt]").forEach(button => {
+    content.querySelectorAll("[data-tenant-receipt]").forEach(button => {
       button.addEventListener("click", () =>
         openTenantReceipt(button.dataset.tenantReceipt)
       );
     });
 
-    $("#tp-content").querySelectorAll("[data-read-notification]").forEach(button => {
+    content.querySelectorAll("[data-read-notification]").forEach(button => {
       button.addEventListener("click", () =>
         markNotificationRead(button.dataset.readNotification)
       );
@@ -2117,8 +2098,6 @@
 
     user = authUser;
 
-    installPaymentReceiptHandler();
-
     if (!user) {
       const { data, error } = await db.auth.getUser();
 
@@ -2155,7 +2134,7 @@
           <div class="tp-card">
             <h2>Unable to load your tenant portal</h2>
             <p>${escapeHTML(error.message || "An unexpected error occurred.")}</p>
-            <button class="tp-button" id="tp-retry">Try Again</button>
+            <button type="button" class="tp-button" id="tp-retry">Try Again</button>
           </div>
         </div>`;
 
@@ -2165,16 +2144,6 @@
 
   function destroy() {
     $("#tenant-portal")?.remove();
-
-    if (window.__estateProPaymentReceiptHandler) {
-      document.removeEventListener(
-        "submit",
-        window.__estateProPaymentReceiptHandler,
-        true
-      );
-
-      window.__estateProPaymentReceiptHandler = null;
-    }
 
     user = null;
     tenant = null;
