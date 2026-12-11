@@ -104,18 +104,28 @@
   /*
    * RECEIPT FORM HANDLER
    *
-   * Uses document-level capture so receipt forms continue
-   * working even when the rent screen is rendered again.
+   * Reinstalls the handler safely if this script is loaded again.
+   * This prevents an old handler from using outdated functions.
    */
   function installPaymentReceiptHandler() {
-    if (window.__estateProPaymentReceiptHandlerInstalled) return;
-
-    window.__estateProPaymentReceiptHandlerInstalled = true;
-
-    document.addEventListener("submit", function(event) {
-      const form = event.target?.closest?.(
-        "form[data-payment-submission-form]"
+    if (window.__estateProPaymentReceiptHandler) {
+      document.removeEventListener(
+        "submit",
+        window.__estateProPaymentReceiptHandler,
+        true
       );
+    }
+
+    const handler = function(event) {
+      const target = event.target;
+
+      const form = target?.matches?.(
+        "form[data-payment-submission-form]"
+      )
+        ? target
+        : target?.closest?.(
+            "form[data-payment-submission-form]"
+          );
 
       if (!form) return;
 
@@ -124,7 +134,11 @@
       event.stopImmediatePropagation();
 
       submitPaymentReceipt(event, form);
-    }, true);
+    };
+
+    window.__estateProPaymentReceiptHandler = handler;
+
+    document.addEventListener("submit", handler, true);
   }
 
   function injectStyles() {
@@ -346,7 +360,9 @@
       }
 
       .tp-input, .tp-select, .tp-textarea {
+        display: block;
         width: 100%;
+        max-width: 100%;
         padding: 12px;
         border: 1px solid #dce3ed;
         border-radius: 9px;
@@ -354,6 +370,12 @@
         font-size: 14px;
         background: white;
         margin: 6px 0 14px;
+      }
+
+      .tp-input[type="file"] {
+        min-height: 46px;
+        padding: 10px;
+        font-size: 13px;
       }
 
       .tp-textarea { min-height: 110px; resize: vertical; }
@@ -535,6 +557,8 @@
       }
 
       .tp-upload-form {
+        display: block;
+        width: 100%;
         margin-top: 14px;
         padding: 14px;
         background: #f8fafd;
@@ -1307,9 +1331,9 @@
   /*
    * CHARGE DISPLAY
    *
-   * IMPORTANT FIX:
-   * The upload form is outside the collapsed details element.
-   * Tenants can see and use it without expanding receipt history.
+   * Receipt history is collapsible.
+   * The upload form is outside the collapsed section,
+   * so the tenant can see it immediately.
    */
   function chargeTable(rows) {
     return rows.map(charge => {
@@ -1355,7 +1379,6 @@
             Due date: ${date(charge.due_date)}
           </div>
 
-          <!-- Receipt history stays collapsible -->
           <details class="tp-receipt-details">
             <summary>
               Previous Payment Receipts (${submissions.length})
@@ -1364,7 +1387,6 @@
             ${renderChargeSubmissions(charge)}
           </details>
 
-          <!-- Upload form is always visible -->
           <div style="margin-top:14px">
             ${renderChargeUploadForm(charge, balance)}
           </div>
@@ -1424,8 +1446,8 @@
   /*
    * RECEIPT SUBMISSION
    *
-   * Uploading proof does not create a payment or reduce
-   * the outstanding balance. Management must review it.
+   * This only uploads evidence and creates a pending submission.
+   * It does not create a payment or reduce the charge balance.
    */
   async function submitPaymentReceipt(event, formOverride = null) {
     event.preventDefault();
@@ -1498,15 +1520,20 @@
     }
 
     /*
-     * Mobile browsers can sometimes return a blank MIME type.
-     * Therefore, validate the filename extension as a fallback.
+     * Some Android browsers return a blank MIME type.
+     * The extension is therefore also checked.
      */
-    if (!file || typeof file !== "object" || !file.size) {
+    if (
+      !file ||
+      typeof file !== "object" ||
+      !file.size ||
+      !file.name
+    ) {
       notify("Please select your payment receipt.", "error");
       return;
     }
 
-    const extension = String(file.name || "")
+    const extension = String(file.name)
       .split(".")
       .pop()
       .toLowerCase();
@@ -1546,16 +1573,6 @@
       const safeName = String(file.name || "payment-receipt")
         .replace(/[^a-zA-Z0-9._-]/g, "_")
         .slice(-120);
-
-      /*
-       * Folder structure matches the existing storage policies:
-       *
-       * organization_id /
-       * tenancy_id /
-       * tenant_id /
-       * rent_charge_id /
-       * filename
-       */
 
       uploadedPath = [
         tenancy.organization_id,
@@ -1616,10 +1633,6 @@
     } catch (error) {
       console.error("Payment receipt submission:", error);
 
-      /*
-       * If the file uploaded but the database insert failed,
-       * remove the unused file to avoid leaving orphaned uploads.
-       */
       if (uploadedPath && !submissionSaved) {
         try {
           const { error: removeError } = await db.storage
@@ -1921,8 +1934,8 @@
     $("#tp-maintenance-form")?.addEventListener("submit", submitMaintenance);
 
     /*
-     * Receipt form is handled by the document-level capture handler.
-     * Do not add a second submit handler here.
+     * The payment receipt form uses the document-level handler.
+     * Do not attach a second submit handler here.
      */
 
     $("#tp-content").querySelectorAll("[data-view-payment-submission]").forEach(button => {
@@ -2104,9 +2117,6 @@
 
     user = authUser;
 
-    /*
-     * Install receipt handler before rendering the portal.
-     */
     installPaymentReceiptHandler();
 
     if (!user) {
@@ -2155,6 +2165,16 @@
 
   function destroy() {
     $("#tenant-portal")?.remove();
+
+    if (window.__estateProPaymentReceiptHandler) {
+      document.removeEventListener(
+        "submit",
+        window.__estateProPaymentReceiptHandler,
+        true
+      );
+
+      window.__estateProPaymentReceiptHandler = null;
+    }
 
     user = null;
     tenant = null;
